@@ -248,7 +248,31 @@ def build_round_announcement_blocks(round_data):
     ]
 
 
-def build_submission_modal(round_id: str, prompt: str):
+def build_submission_modal(
+    round_id: str,
+    prompt: str,
+    *,
+    link: str | None = None,
+    title: str | None = None,
+    artist: str | None = None,
+    description: str | None = None,
+):
+    link_element = {"type": "plain_text_input", "action_id": "value"}
+    if link:
+        link_element["initial_value"] = link
+    title_element = {"type": "plain_text_input", "action_id": "value"}
+    if title:
+        title_element["initial_value"] = title
+    artist_element = {"type": "plain_text_input", "action_id": "value"}
+    if artist:
+        artist_element["initial_value"] = artist
+    description_element = {
+        "type": "plain_text_input",
+        "action_id": "value",
+        "multiline": True,
+    }
+    if description:
+        description_element["initial_value"] = description
     return {
         "type": "modal",
         "callback_id": "submit_song",
@@ -265,32 +289,28 @@ def build_submission_modal(round_id: str, prompt: str):
                 "type": "input",
                 "block_id": "link",
                 "label": {"type": "plain_text", "text": "Song link"},
-                "element": {"type": "plain_text_input", "action_id": "value"},
+                "element": link_element,
             },
             {
                 "type": "input",
                 "block_id": "title",
                 "optional": True,
                 "label": {"type": "plain_text", "text": "Track title"},
-                "element": {"type": "plain_text_input", "action_id": "value"},
+                "element": title_element,
             },
             {
                 "type": "input",
                 "block_id": "artist",
                 "optional": True,
                 "label": {"type": "plain_text", "text": "Artist"},
-                "element": {"type": "plain_text_input", "action_id": "value"},
+                "element": artist_element,
             },
             {
                 "type": "input",
                 "block_id": "description",
                 "optional": True,
                 "label": {"type": "plain_text", "text": "Description"},
-                "element": {
-                    "type": "plain_text_input",
-                    "action_id": "value",
-                    "multiline": True,
-                },
+                "element": description_element,
             },
         ],
     }
@@ -343,7 +363,8 @@ def build_voting_post_blocks(round_data, submissions):
     ]
 
 
-def build_vote_modal(round_data, submissions, votes_per_player: int):
+def build_vote_modal(round_data, submissions, votes_per_player: int, existing_votes=None):
+    existing_votes = existing_votes or {}
     blocks = [
         {
             "type": "section",
@@ -356,6 +377,7 @@ def build_vote_modal(round_data, submissions, votes_per_player: int):
     for submission in submissions:
         title = submission.title or "Unknown title"
         artist = submission.artist or "Unknown artist"
+        initial_value = str(existing_votes.get(submission.id, 0))
         blocks.append(
             {
                 "type": "input",
@@ -364,7 +386,7 @@ def build_vote_modal(round_data, submissions, votes_per_player: int):
                 "element": {
                     "type": "plain_text_input",
                     "action_id": "points",
-                    "initial_value": "0",
+                    "initial_value": initial_value,
                 },
             }
         )

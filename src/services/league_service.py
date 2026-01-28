@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from ..models import League, Round, Submission, Vote
 
@@ -92,6 +92,31 @@ def list_round_submissions(session, round_id: str):
     )
 
 
+def get_user_submission(session, round_id: str, user_id: str) -> Submission | None:
+    return (
+        session.execute(
+            select(Submission).where(
+                Submission.round_id == round_id, Submission.user_id == user_id
+            )
+        )
+        .scalars()
+        .first()
+    )
+
+
+def get_user_votes(session, round_id: str, voter_user_id: str):
+    votes = (
+        session.execute(
+            select(Vote).where(
+                Vote.round_id == round_id, Vote.voter_user_id == voter_user_id
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {vote.submission_id: vote.points for vote in votes}
+
+
 def create_submission(
     session,
     *,
@@ -113,13 +138,13 @@ def create_submission(
     if now < submission_start_at:
         raise ValueError("Submission window has not opened yet.")
 
-    existing = session.execute(
-        select(Submission).where(
-            Submission.round_id == round_id, Submission.user_id == user_id
-        )
-    ).scalar_one_or_none()
+    existing = get_user_submission(session, round_id, user_id)
     if existing:
-        raise ValueError("You already submitted for this round.")
+        existing.link = link
+        existing.title = title
+        existing.artist = artist
+        existing.description = description
+        return existing
 
     submission = Submission(
         round_id=round_id,
@@ -168,14 +193,6 @@ def record_votes(
     if total_points != votes_per_player:
         raise ValueError(f"Total points must equal {votes_per_player}.")
 
-    existing_votes = session.execute(
-        select(Vote).where(
-            Vote.round_id == round_id, Vote.voter_user_id == voter_user_id
-        )
-    ).first()
-    if existing_votes:
-        raise ValueError("You already voted for this round.")
-
     submissions = (
         session.execute(select(Submission).where(Submission.round_id == round_id))
         .scalars()
@@ -193,6 +210,12 @@ def record_votes(
         if submission.user_id == voter_user_id:
             raise ValueError("You cannot vote for your own submission.")
         votes_to_add.append((submission_id, points))
+
+    session.execute(
+        delete(Vote).where(
+            Vote.round_id == round_id, Vote.voter_user_id == voter_user_id
+        )
+    )
 
     for submission_id, points in votes_to_add:
         session.add(
