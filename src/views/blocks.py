@@ -208,11 +208,17 @@ def build_admin_modal(league, round_item, private_metadata: dict):
 def build_round_announcement_blocks(round_data):
     return [
         {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": f"Round {round_data.number} is live!",
+            },
+        },
+        {
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": f"*Round {round_data.number}* is live!"
-                f"\nPrompt: *{round_data.prompt}*",
+                "text": f"*Prompt:* *{round_data.prompt}*",
             },
         },
         {
@@ -376,8 +382,10 @@ def build_vote_modal(round_data, submissions, votes_per_player: int):
 def build_results_blocks(round_data, round_scores, leaderboard_scores):
     round_lines = []
     for idx, row in enumerate(round_scores, start=1):
+        medal = {1: ":first_place_medal:", 2: ":second_place_medal:", 3: ":third_place_medal:"}.get(idx)
+        prefix = medal if medal else f"{idx}."
         round_lines.append(
-            f"{idx}. *{row['title']}* by *{row['artist']}* — {row['points']} pts"
+            f"{prefix} *{row['title']}* by *{row['artist']}* — {row['points']} pts — <@{row['user_id']}>"
         )
     leaderboard_lines = []
     for idx, row in enumerate(leaderboard_scores, start=1):
