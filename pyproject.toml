@@ -1,0 +1,35 @@
+[project]
+name = "musicleaguebot"
+version = "0.1.0"
+description = "Music League Slack app built with Bolt for Python"
+requires-python = ">=3.11"
+dependencies = [
+    "python-dotenv",
+    "slack-bolt",
+    "slack-sdk",
+    "sqlalchemy",
+    "alembic",
+    "apscheduler",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.14.14",
+]

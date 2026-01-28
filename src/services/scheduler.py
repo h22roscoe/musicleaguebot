@@ -1,0 +1,212 @@
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime, timedelta
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from sqlalchemy import select
+
+from ..db import session_scope
+from ..models import League, Round
+from ..views.blocks import (
+    build_results_blocks,
+    build_round_announcement_blocks,
+    build_voting_post_blocks,
+)
+from .league_service import (
+    compute_leaderboard,
+    compute_round_scores,
+    list_round_submissions,
+)
+
+REMINDER_OFFSETS = [timedelta(hours=24), timedelta(hours=1)]
+
+
+def _ensure_aware(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+class LeagueScheduler:
+    def __init__(self, session_factory, slack_client, logger=None):
+        self.session_factory = session_factory
+        self.slack_client = slack_client
+        self.scheduler = BackgroundScheduler(timezone=UTC)
+        self.logger = logger or logging.getLogger(__name__)
+
+    def start(self):
+        if not self.scheduler.running:
+            self.scheduler.start()
+
+    def shutdown(self):
+        if self.scheduler.running:
+            self.scheduler.shutdown()
+
+    def schedule_league(self, league_id: str):
+        if not league_id:
+            return
+        with session_scope(self.session_factory) as session:
+            league = session.get(League, league_id)
+            if not league:
+                return
+            if league.status != "active":
+                return
+            for round_item in league.rounds:
+                self.schedule_round(round_item)
+
+    def schedule_round(self, round_item: Round):
+        if round_item.status in {"closed", "skipped"}:
+            return
+        self._schedule_job(
+            f"round-{round_item.id}-announce",
+            round_item.submission_start_at,
+            self._announce_round,
+            round_item.id,
+        )
+        self._schedule_job(
+            f"round-{round_item.id}-voting",
+            round_item.voting_start_at,
+            self._start_voting,
+            round_item.id,
+        )
+        self._schedule_job(
+            f"round-{round_item.id}-end",
+            round_item.voting_end_at,
+            self._end_round,
+            round_item.id,
+        )
+        self._schedule_reminders(round_item)
+
+    def rehydrate(self):
+        with session_scope(self.session_factory) as session:
+            rounds = (
+                session.execute(
+                    select(Round)
+                    .join(League)
+                    .where(League.status == "active")
+                    .where(~Round.status.in_({"closed", "skipped"}))
+                )
+                .scalars()
+                .all()
+            )
+            for round_item in rounds:
+                voting_end_at = _ensure_aware(round_item.voting_end_at)
+                if voting_end_at > datetime.now(UTC):
+                    self.schedule_round(round_item)
+
+    def reset_jobs(self):
+        self.scheduler.remove_all_jobs()
+        self.rehydrate()
+
+    def _schedule_job(
+        self, job_id: str, run_at: datetime, func, *args, allow_immediate: bool = True
+    ):
+        run_at = _ensure_aware(run_at)
+        if run_at <= datetime.now(UTC):
+            if allow_immediate:
+                try:
+                    func(*args)
+                except Exception:
+                    self.logger.exception("Immediate job %s failed", job_id)
+            return
+        if self.scheduler.get_job(job_id):
+            return
+        self.scheduler.add_job(func, "date", run_date=run_at, id=job_id, args=args)
+
+    def _schedule_reminders(self, round_item: Round):
+        for offset in REMINDER_OFFSETS:
+            submission_remind_at = _ensure_aware(round_item.submission_end_at) - offset
+            self._schedule_job(
+                f"round-{round_item.id}-submission-reminder-{int(offset.total_seconds())}",
+                submission_remind_at,
+                self._send_reminder,
+                round_item.id,
+                "submission",
+                offset,
+                allow_immediate=False,
+            )
+            voting_remind_at = _ensure_aware(round_item.voting_end_at) - offset
+            self._schedule_job(
+                f"round-{round_item.id}-voting-reminder-{int(offset.total_seconds())}",
+                voting_remind_at,
+                self._send_reminder,
+                round_item.id,
+                "voting",
+                offset,
+                allow_immediate=False,
+            )
+
+    def _announce_round(self, round_id: str):
+        with session_scope(self.session_factory) as session:
+            round_item = session.get(Round, round_id)
+            if not round_item:
+                return
+            if round_item.status not in {"scheduled"}:
+                return
+            league = round_item.league
+            if league.status != "active":
+                return
+            if _ensure_aware(round_item.submission_start_at) > datetime.now(UTC):
+                return
+            blocks = build_round_announcement_blocks(round_item)
+            result = self.slack_client.chat_postMessage(
+                channel=league.channel_id, text="Round announcement", blocks=blocks
+            )
+            round_item.status = "submission"
+            round_item.announcement_ts = result.get("ts")
+
+    def _start_voting(self, round_id: str):
+        with session_scope(self.session_factory) as session:
+            round_item = session.get(Round, round_id)
+            if not round_item:
+                return
+            if round_item.status not in {"submission"}:
+                return
+            league = round_item.league
+            if league.status != "active":
+                return
+            if _ensure_aware(round_item.voting_start_at) > datetime.now(UTC):
+                return
+            submissions = list_round_submissions(session, round_id)
+            blocks = build_voting_post_blocks(round_item, submissions)
+            result = self.slack_client.chat_postMessage(
+                channel=league.channel_id, text="Voting is open", blocks=blocks
+            )
+            round_item.status = "voting"
+            round_item.voting_ts = result.get("ts")
+
+    def _end_round(self, round_id: str):
+        with session_scope(self.session_factory) as session:
+            round_item = session.get(Round, round_id)
+            if not round_item:
+                return
+            if round_item.status not in {"voting"}:
+                return
+            league = round_item.league
+            if league.status != "active":
+                return
+            if _ensure_aware(round_item.voting_end_at) > datetime.now(UTC):
+                return
+            round_scores = compute_round_scores(session, round_id)
+            leaderboard = compute_leaderboard(session, league.id)
+            blocks = build_results_blocks(round_item, round_scores, leaderboard)
+            result = self.slack_client.chat_postMessage(
+                channel=league.channel_id, text="Round results", blocks=blocks
+            )
+            round_item.status = "closed"
+            round_item.results_ts = result.get("ts")
+
+    def _send_reminder(self, round_id: str, phase: str, offset: timedelta):
+        with session_scope(self.session_factory) as session:
+            round_item = session.get(Round, round_id)
+            if not round_item:
+                return
+            league = round_item.league
+            if league.status != "active":
+                return
+            hours = int(offset.total_seconds() // 3600)
+            message = (
+                f"Reminder: Round {round_item.number} {phase} closes in ~{hours}h."
+            )
+            self.slack_client.chat_postMessage(channel=league.channel_id, text=message)

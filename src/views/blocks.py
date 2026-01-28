@@ -1,0 +1,400 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+
+
+def _slack_date(dt: datetime, fmt: str = "{date} {time}"):
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    ts = int(dt.timestamp())
+    return f"<!date^{ts}^{fmt}|{dt.isoformat()}>"
+
+
+def build_league_config_modal(private_metadata: dict | None = None):
+    view = {
+        "type": "modal",
+        "callback_id": "league_create",
+        "title": {"type": "plain_text", "text": "Create League"},
+        "submit": {"type": "plain_text", "text": "Next"},
+        "close": {"type": "plain_text", "text": "Cancel"},
+        "blocks": [
+            {
+                "type": "input",
+                "block_id": "league_name",
+                "label": {"type": "plain_text", "text": "League name"},
+                "element": {"type": "plain_text_input", "action_id": "value"},
+            },
+            {
+                "type": "input",
+                "block_id": "rounds_count",
+                "label": {"type": "plain_text", "text": "Number of rounds"},
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "value",
+                    "initial_value": "3",
+                },
+            },
+            {
+                "type": "input",
+                "block_id": "votes_per_player",
+                "label": {"type": "plain_text", "text": "Votes per player per round"},
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "value",
+                    "initial_value": "3",
+                },
+            },
+            {
+                "type": "input",
+                "block_id": "submission_duration",
+                "label": {
+                    "type": "plain_text",
+                    "text": "Submission duration (minutes)",
+                },
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "value",
+                    "initial_value": "4320",
+                },
+            },
+            {
+                "type": "input",
+                "block_id": "voting_duration",
+                "label": {"type": "plain_text", "text": "Voting duration (minutes)"},
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "value",
+                    "initial_value": "1440",
+                },
+            },
+            {
+                "type": "input",
+                "block_id": "start_at",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "Start time (ISO-8601 UTC)"},
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "value",
+                    "placeholder": {
+                        "type": "plain_text",
+                        "text": "2026-01-24T18:00:00Z",
+                    },
+                },
+            },
+        ],
+    }
+    if private_metadata is not None:
+        view["private_metadata"] = json.dumps(private_metadata)
+    return view
+
+
+def build_round_prompts_modal(rounds_count: int, private_metadata: dict):
+    blocks = []
+    for idx in range(1, rounds_count + 1):
+        blocks.append(
+            {
+                "type": "input",
+                "block_id": f"prompt_{idx}",
+                "label": {"type": "plain_text", "text": f"Round {idx} prompt"},
+                "element": {"type": "plain_text_input", "action_id": "value"},
+            }
+        )
+    return {
+        "type": "modal",
+        "callback_id": "league_prompts",
+        "title": {"type": "plain_text", "text": "Round Prompts"},
+        "submit": {"type": "plain_text", "text": "Create"},
+        "close": {"type": "plain_text", "text": "Cancel"},
+        "private_metadata": json.dumps(private_metadata),
+        "blocks": blocks,
+    }
+
+
+def build_admin_modal(league, round_item, private_metadata: dict):
+    round_text = (
+        f"Current round: {round_item.number} ({round_item.status})"
+        if round_item
+        else "No active round found."
+    )
+    return {
+        "type": "modal",
+        "callback_id": "league_admin",
+        "title": {"type": "plain_text", "text": "League Admin"},
+        "submit": {"type": "plain_text", "text": "Apply"},
+        "close": {"type": "plain_text", "text": "Cancel"},
+        "private_metadata": json.dumps(private_metadata),
+        "blocks": [
+            {
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": f"*{league.name}*\n{round_text}"},
+            },
+            {
+                "type": "input",
+                "block_id": "admin_action",
+                "label": {"type": "plain_text", "text": "Action"},
+                "element": {
+                    "type": "static_select",
+                    "action_id": "value",
+                    "options": [
+                        {
+                            "text": {"type": "plain_text", "text": "Pause league"},
+                            "value": "pause",
+                        },
+                        {
+                            "text": {"type": "plain_text", "text": "Resume league"},
+                            "value": "resume",
+                        },
+                        {
+                            "text": {
+                                "type": "plain_text",
+                                "text": "Extend submission deadline",
+                            },
+                            "value": "extend_submission",
+                        },
+                        {
+                            "text": {
+                                "type": "plain_text",
+                                "text": "Extend voting deadline",
+                            },
+                            "value": "extend_voting",
+                        },
+                        {
+                            "text": {
+                                "type": "plain_text",
+                                "text": "Skip current round",
+                            },
+                            "value": "skip_round",
+                        },
+                        {
+                            "text": {
+                                "type": "plain_text",
+                                "text": "Update current prompt",
+                            },
+                            "value": "update_prompt",
+                        },
+                    ],
+                },
+            },
+            {
+                "type": "input",
+                "block_id": "minutes",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "Minutes to extend"},
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "value",
+                    "placeholder": {"type": "plain_text", "text": "e.g. 60"},
+                },
+            },
+            {
+                "type": "input",
+                "block_id": "prompt",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "New prompt text"},
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "value",
+                    "placeholder": {
+                        "type": "plain_text",
+                        "text": "Only needed for prompt updates",
+                    },
+                },
+            },
+        ],
+    }
+
+
+def build_round_announcement_blocks(round_data):
+    return [
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": f"*Round {round_data.number}* is live!"
+                f"\nPrompt: *{round_data.prompt}*",
+            },
+        },
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": (
+                        f"Submissions open until {
+                            _slack_date(round_data.submission_end_at)
+                        }"
+                    ),
+                }
+            ],
+        },
+        {
+            "type": "actions",
+            "elements": [
+                {
+                    "type": "button",
+                    "text": {"type": "plain_text", "text": "Submit song"},
+                    "action_id": "submit_song",
+                    "value": round_data.id,
+                }
+            ],
+        },
+    ]
+
+
+def build_submission_modal(round_id: str, prompt: str):
+    return {
+        "type": "modal",
+        "callback_id": "submit_song",
+        "title": {"type": "plain_text", "text": "Submit Song"},
+        "submit": {"type": "plain_text", "text": "Submit"},
+        "close": {"type": "plain_text", "text": "Cancel"},
+        "private_metadata": round_id,
+        "blocks": [
+            {
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": f"Prompt: *{prompt}*"},
+            },
+            {
+                "type": "input",
+                "block_id": "link",
+                "label": {"type": "plain_text", "text": "Song link"},
+                "element": {"type": "plain_text_input", "action_id": "value"},
+            },
+            {
+                "type": "input",
+                "block_id": "title",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "Track title"},
+                "element": {"type": "plain_text_input", "action_id": "value"},
+            },
+            {
+                "type": "input",
+                "block_id": "artist",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "Artist"},
+                "element": {"type": "plain_text_input", "action_id": "value"},
+            },
+            {
+                "type": "input",
+                "block_id": "description",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "Description"},
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "value",
+                    "multiline": True,
+                },
+            },
+        ],
+    }
+
+
+def build_voting_post_blocks(round_data, submissions):
+    submission_lines = []
+    for idx, submission in enumerate(submissions, start=1):
+        title = submission.title or "Unknown title"
+        artist = submission.artist or "Unknown artist"
+        description = ""
+        if getattr(submission, "description", None):
+            description = f"\n_{submission.description}_"
+        submission_lines.append(
+            f"{idx}. *{title}* by *{artist}* — {submission.link}{description}"
+        )
+    submission_text = "\n".join(submission_lines) or "_No submissions yet._"
+    return [
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": f"*Round {round_data.number} voting is open!*",
+            },
+        },
+        {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": submission_text},
+        },
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": f"Voting closes {_slack_date(round_data.voting_end_at)}",
+                }
+            ],
+        },
+        {
+            "type": "actions",
+            "elements": [
+                {
+                    "type": "button",
+                    "text": {"type": "plain_text", "text": "Vote"},
+                    "action_id": "vote_round",
+                    "value": round_data.id,
+                }
+            ],
+        },
+    ]
+
+
+def build_vote_modal(round_data, submissions, votes_per_player: int):
+    blocks = [
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": f"Allocate *{votes_per_player}* points across submissions.",
+            },
+        }
+    ]
+    for submission in submissions:
+        title = submission.title or "Unknown title"
+        artist = submission.artist or "Unknown artist"
+        blocks.append(
+            {
+                "type": "input",
+                "block_id": submission.id,
+                "label": {"type": "plain_text", "text": f"{title} — {artist}"},
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "points",
+                    "initial_value": "0",
+                },
+            }
+        )
+    return {
+        "type": "modal",
+        "callback_id": "submit_votes",
+        "title": {"type": "plain_text", "text": "Vote"},
+        "submit": {"type": "plain_text", "text": "Submit"},
+        "close": {"type": "plain_text", "text": "Cancel"},
+        "private_metadata": round_data.id,
+        "blocks": blocks,
+    }
+
+
+def build_results_blocks(round_data, round_scores, leaderboard_scores):
+    round_lines = []
+    for idx, row in enumerate(round_scores, start=1):
+        round_lines.append(
+            f"{idx}. *{row['title']}* by *{row['artist']}* — {row['points']} pts"
+        )
+    leaderboard_lines = []
+    for idx, row in enumerate(leaderboard_scores, start=1):
+        leaderboard_lines.append(f"{idx}. <@{row['user_id']}> — {row['points']} pts")
+
+    round_text = "\n".join(round_lines) or "_No scores yet._"
+    leaderboard_text = "\n".join(leaderboard_lines) or "_No leaderboard yet._"
+
+    return [
+        {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": f"*Round {round_data.number} results*"},
+        },
+        {"type": "section", "text": {"type": "mrkdwn", "text": round_text}},
+        {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": "*Overall leaderboard*"},
+        },
+        {"type": "section", "text": {"type": "mrkdwn", "text": leaderboard_text}},
+    ]
