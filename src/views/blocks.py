@@ -227,9 +227,7 @@ def build_round_announcement_blocks(round_data):
                 {
                     "type": "mrkdwn",
                     "text": (
-                        f"Submissions open until {
-                            _slack_date(round_data.submission_end_at)
-                        }"
+                        f"Submissions open until {_slack_date(round_data.submission_end_at)}"
                     ),
                 }
             ],
