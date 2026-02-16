@@ -19,6 +19,37 @@ def _ensure_aware(dt: datetime) -> datetime:
     return dt.astimezone(UTC)
 
 
+def _is_weekend(dt: datetime) -> bool:
+    return dt.weekday() >= 5
+
+
+def _next_business_time(dt: datetime) -> datetime:
+    dt = _ensure_aware(dt)
+    if not _is_weekend(dt):
+        return dt
+    days_to_monday = 7 - dt.weekday()
+    return dt + timedelta(days=days_to_monday)
+
+
+def _add_weekday_minutes(start: datetime, minutes: int) -> datetime:
+    if minutes < 0:
+        raise ValueError("Minutes must be non-negative.")
+    dt = _next_business_time(start)
+    remaining = minutes
+
+    while remaining > 0:
+        dt = _next_business_time(dt)
+        next_midnight = (dt + timedelta(days=1)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        minutes_until_midnight = int((next_midnight - dt).total_seconds() // 60)
+        step = min(remaining, minutes_until_midnight)
+        dt += timedelta(minutes=step)
+        remaining -= step
+
+    return _next_business_time(dt)
+
+
 def parse_start_at(raw_value: str | None) -> datetime:
     if not raw_value:
         return _now()
@@ -58,11 +89,11 @@ def create_league(
     )
     session.add(league)
 
-    current_start = start_at
+    current_start = _next_business_time(start_at)
     for idx, prompt in enumerate(prompts, start=1):
-        submission_end = current_start + timedelta(minutes=submission_duration_minutes)
+        submission_end = _add_weekday_minutes(current_start, submission_duration_minutes)
         voting_start = submission_end
-        voting_end = voting_start + timedelta(minutes=voting_duration_minutes)
+        voting_end = _add_weekday_minutes(voting_start, voting_duration_minutes)
         round_item = Round(
             league=league,
             number=idx,
@@ -73,7 +104,7 @@ def create_league(
             voting_end_at=voting_end,
         )
         session.add(round_item)
-        current_start = voting_end + timedelta(minutes=ROUND_GAP_MINUTES)
+        current_start = _add_weekday_minutes(voting_end, ROUND_GAP_MINUTES)
 
     session.flush()
 
@@ -336,19 +367,19 @@ def reschedule_from_round(
         .scalars()
         .all()
     )
-    current_start = start_time
+    current_start = _next_business_time(start_time)
     for round_item in rounds:
-        submission_end = current_start + timedelta(
-            minutes=league.submission_duration_minutes
+        submission_end = _add_weekday_minutes(
+            current_start, league.submission_duration_minutes
         )
         voting_start = submission_end
-        voting_end = voting_start + timedelta(minutes=league.voting_duration_minutes)
+        voting_end = _add_weekday_minutes(voting_start, league.voting_duration_minutes)
         round_item.submission_start_at = current_start
         round_item.submission_end_at = submission_end
         round_item.voting_start_at = voting_start
         round_item.voting_end_at = voting_end
         round_item.status = "scheduled"
-        current_start = voting_end + timedelta(minutes=ROUND_GAP_MINUTES)
+        current_start = _add_weekday_minutes(voting_end, ROUND_GAP_MINUTES)
 
 
 def pause_league(league: League):
@@ -373,18 +404,24 @@ def extend_submission_deadline(
 ):
     if round_item.status != "submission":
         raise ValueError("Submission is not currently active.")
-    delta = timedelta(minutes=minutes)
-    round_item.submission_end_at += delta
-    round_item.voting_start_at += delta
-    round_item.voting_end_at += delta
+    old_submission_end = _ensure_aware(round_item.submission_end_at)
+    old_voting_start = _ensure_aware(round_item.voting_start_at)
+    old_voting_end = _ensure_aware(round_item.voting_end_at)
+
+    round_item.submission_end_at = _add_weekday_minutes(old_submission_end, minutes)
+    round_item.voting_start_at = _add_weekday_minutes(old_voting_start, minutes)
+    round_item.voting_end_at = _add_weekday_minutes(old_voting_end, minutes)
+
+    delta = round_item.voting_end_at - old_voting_end
     shift_future_rounds(session, league.id, round_item.number + 1, delta)
 
 
 def extend_voting_deadline(session, league: League, round_item: Round, minutes: int):
     if round_item.status != "voting":
         raise ValueError("Voting is not currently active.")
-    delta = timedelta(minutes=minutes)
-    round_item.voting_end_at += delta
+    old_voting_end = _ensure_aware(round_item.voting_end_at)
+    round_item.voting_end_at = _add_weekday_minutes(old_voting_end, minutes)
+    delta = round_item.voting_end_at - old_voting_end
     shift_future_rounds(session, league.id, round_item.number + 1, delta)
 
 

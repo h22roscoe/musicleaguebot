@@ -21,6 +21,7 @@ round-based voting, reminders, and leaderboards.
 
 - Scheduling uses APScheduler in-process; only run a single instance.
 - SQLite is fine for local development; Postgres recommended in production.
+- Round timing uses business time: submission/voting durations skip weekends (Sat/Sun).
 
 ## Lint & format
 
