@@ -74,12 +74,8 @@ def build_league_config_modal(private_metadata: dict | None = None):
                 "optional": True,
                 "label": {"type": "plain_text", "text": "Start time (ISO-8601 UTC)"},
                 "element": {
-                    "type": "plain_text_input",
+                    "type": "datetimepicker",
                     "action_id": "value",
-                    "placeholder": {
-                        "type": "plain_text",
-                        "text": "2026-01-24T18:00:00Z",
-                    },
                 },
             },
         ],
