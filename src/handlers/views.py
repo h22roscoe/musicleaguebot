@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 from slack_bolt import App
 
@@ -12,7 +13,6 @@ from ..services.league_service import (
     extend_submission_deadline,
     extend_voting_deadline,
     get_active_round,
-    parse_start_at,
     pause_league,
     record_votes,
     resume_league,
@@ -30,7 +30,15 @@ def _get_view_value(values, block_id: str) -> str | None:
                 return action_item["value"]
             if "selected_option" in action_item and action_item["selected_option"]:
                 return action_item["selected_option"].get("value")
+            if "selected_date_time" in action_item:
+                return action_item["selected_date_time"]
     return None
+
+
+def _parse_epoch(val) -> datetime | None:
+    if val is None:
+        return None
+    return datetime.fromtimestamp(int(val), tz=UTC)
 
 
 def register(app: App, session_factory, scheduler):
@@ -40,18 +48,14 @@ def register(app: App, session_factory, scheduler):
         metadata = json.loads(body["view"]["private_metadata"])
         rounds_count = int(_get_view_value(values, "rounds_count") or 0)
         votes_per_player = int(_get_view_value(values, "votes_per_player") or 0)
-        submission_duration = int(_get_view_value(values, "submission_duration") or 0)
-        voting_duration = int(_get_view_value(values, "voting_duration") or 0)
 
         errors = {}
         if rounds_count <= 0:
             errors["rounds_count"] = "Enter at least 1 round."
+        if rounds_count > 15:
+            errors["rounds_count"] = "Maximum 15 rounds."
         if votes_per_player <= 0:
             errors["votes_per_player"] = "Enter a positive number."
-        if submission_duration <= 0:
-            errors["submission_duration"] = "Enter a positive number."
-        if voting_duration <= 0:
-            errors["voting_duration"] = "Enter a positive number."
         if errors:
             ack(response_action="errors", errors=errors)
             return
@@ -60,9 +64,6 @@ def register(app: App, session_factory, scheduler):
                 "league_name": _get_view_value(values, "league_name") or "Music League",
                 "rounds_count": rounds_count,
                 "votes_per_player": votes_per_player,
-                "submission_duration": submission_duration,
-                "voting_duration": voting_duration,
-                "start_at": _get_view_value(values, "start_at"),
             }
         )
         modal = build_round_prompts_modal(rounds_count, metadata)
@@ -72,10 +73,32 @@ def register(app: App, session_factory, scheduler):
     def league_prompts_view(ack, body, client):
         values = body["view"]["state"]["values"]
         metadata = json.loads(body["view"]["private_metadata"])
-        prompts = []
-        for idx in range(1, metadata["rounds_count"] + 1):
+        rounds_count = metadata["rounds_count"]
+
+        errors = {}
+        round_data = []
+
+        round1_start_at = _parse_epoch(_get_view_value(values, "start_at_1"))
+
+        for idx in range(1, rounds_count + 1):
             prompt = _get_view_value(values, f"prompt_{idx}") or f"Round {idx}"
-            prompts.append(prompt)
+            sub_end = _parse_epoch(_get_view_value(values, f"sub_end_at_{idx}"))
+            vote_end = _parse_epoch(_get_view_value(values, f"vote_end_at_{idx}"))
+
+            if sub_end is None:
+                errors[f"sub_end_at_{idx}"] = "Required."
+            if vote_end is None:
+                errors[f"vote_end_at_{idx}"] = "Required."
+            if sub_end and vote_end and vote_end <= sub_end:
+                errors[f"vote_end_at_{idx}"] = "Must be after submission deadline."
+
+            round_data.append(
+                {"prompt": prompt, "submission_end_at": sub_end, "voting_end_at": vote_end}
+            )
+
+        if errors:
+            ack(response_action="errors", errors=errors)
+            return
 
         with session_scope(session_factory) as session:
             try:
@@ -84,12 +107,10 @@ def register(app: App, session_factory, scheduler):
                     channel_id=metadata["channel_id"],
                     creator_user_id=metadata["creator_user_id"],
                     name=metadata["league_name"],
-                    rounds_count=metadata["rounds_count"],
+                    rounds_count=rounds_count,
                     votes_per_player=metadata["votes_per_player"],
-                    submission_duration_minutes=metadata["submission_duration"],
-                    voting_duration_minutes=metadata["voting_duration"],
-                    start_at=parse_start_at(metadata.get("start_at")),
-                    prompts=prompts,
+                    round1_start_at=round1_start_at,
+                    round_data=round_data,
                 )
                 league_id = league.id
             except Exception as exc:
