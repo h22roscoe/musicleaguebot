@@ -45,43 +45,6 @@ def build_league_config_modal(private_metadata: dict | None = None):
                     "initial_value": "3",
                 },
             },
-            {
-                "type": "input",
-                "block_id": "submission_duration",
-                "label": {
-                    "type": "plain_text",
-                    "text": "Submission duration (minutes)",
-                },
-                "element": {
-                    "type": "plain_text_input",
-                    "action_id": "value",
-                    "initial_value": "4320",
-                },
-            },
-            {
-                "type": "input",
-                "block_id": "voting_duration",
-                "label": {"type": "plain_text", "text": "Voting duration (minutes)"},
-                "element": {
-                    "type": "plain_text_input",
-                    "action_id": "value",
-                    "initial_value": "1440",
-                },
-            },
-            {
-                "type": "input",
-                "block_id": "start_at",
-                "optional": True,
-                "label": {"type": "plain_text", "text": "Start time (ISO-8601 UTC)"},
-                "element": {
-                    "type": "plain_text_input",
-                    "action_id": "value",
-                    "placeholder": {
-                        "type": "plain_text",
-                        "text": "2026-01-24T18:00:00Z",
-                    },
-                },
-            },
         ],
     }
     if private_metadata is not None:
@@ -93,11 +56,40 @@ def build_round_prompts_modal(rounds_count: int, private_metadata: dict):
     blocks = []
     for idx in range(1, rounds_count + 1):
         blocks.append(
+            {"type": "header", "text": {"type": "plain_text", "text": f"Round {idx}"}}
+        )
+        if idx == 1:
+            blocks.append(
+                {
+                    "type": "input",
+                    "block_id": "start_at_1",
+                    "optional": True,
+                    "label": {"type": "plain_text", "text": "Start time (optional)"},
+                    "element": {"type": "datetimepicker", "action_id": "value"},
+                }
+            )
+        blocks.append(
             {
                 "type": "input",
                 "block_id": f"prompt_{idx}",
-                "label": {"type": "plain_text", "text": f"Round {idx} prompt"},
+                "label": {"type": "plain_text", "text": "Prompt"},
                 "element": {"type": "plain_text_input", "action_id": "value"},
+            }
+        )
+        blocks.append(
+            {
+                "type": "input",
+                "block_id": f"sub_end_at_{idx}",
+                "label": {"type": "plain_text", "text": "Submission deadline"},
+                "element": {"type": "datetimepicker", "action_id": "value"},
+            }
+        )
+        blocks.append(
+            {
+                "type": "input",
+                "block_id": f"vote_end_at_{idx}",
+                "label": {"type": "plain_text", "text": "Voting deadline"},
+                "element": {"type": "datetimepicker", "action_id": "value"},
             }
         )
     return {

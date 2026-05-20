@@ -30,9 +30,9 @@ class League(Base):
     creator_user_id = Column(String(32), nullable=False)
     rounds_count = Column(Integer, nullable=False)
     votes_per_player = Column(Integer, nullable=False)
-    submission_duration_minutes = Column(Integer, nullable=False)
-    voting_duration_minutes = Column(Integer, nullable=False)
-    start_at = Column(DateTime(timezone=True), nullable=False)
+    submission_duration_minutes = Column(Integer, nullable=True)
+    voting_duration_minutes = Column(Integer, nullable=True)
+    start_at = Column(DateTime(timezone=True), nullable=True)
     status = Column(String(20), nullable=False, default="active")
     paused_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(
