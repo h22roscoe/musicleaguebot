@@ -26,7 +26,10 @@ def create_app():
     session_factory = get_session_factory(engine)
 
     scheduler = LeagueScheduler(
-        session_factory, app.client, logger=logging.getLogger("scheduler")
+        session_factory,
+        app.client,
+        giphy_api_key=settings.giphy_api_key,
+        logger=logging.getLogger("scheduler"),
     )
     scheduler.start()
     scheduler.rehydrate()
