@@ -7,6 +7,7 @@ from slack_bolt import App
 
 from ..db import session_scope
 from ..models import League, Round
+from ..services.giphy import fetch_gif_url
 from ..services.league_service import (
     create_league,
     create_submission,
@@ -296,7 +297,12 @@ def register(app: App, session_factory, scheduler):
                     message = f"Updated prompt for round {round_item.number}."
                     if round_item.announcement_ts:
                         announcement_ts = round_item.announcement_ts
-                        announcement_blocks = build_round_announcement_blocks(round_item)
+                        gif_url = fetch_gif_url(
+                            round_item.prompt, scheduler.giphy_api_key
+                        )
+                        announcement_blocks = build_round_announcement_blocks(
+                            round_item, gif_url
+                        )
                 else:
                     raise ValueError("Unknown admin action.")
         except Exception as exc:

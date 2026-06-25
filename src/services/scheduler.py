@@ -13,6 +13,7 @@ from ..views.blocks import (
     build_round_announcement_blocks,
     build_voting_post_blocks,
 )
+from .giphy import fetch_gif_url
 from .league_service import (
     compute_leaderboard,
     compute_round_scores,
@@ -29,9 +30,10 @@ def _ensure_aware(dt: datetime) -> datetime:
 
 
 class LeagueScheduler:
-    def __init__(self, session_factory, slack_client, logger=None):
+    def __init__(self, session_factory, slack_client, giphy_api_key=None, logger=None):
         self.session_factory = session_factory
         self.slack_client = slack_client
+        self.giphy_api_key = giphy_api_key
         self.scheduler = BackgroundScheduler(timezone=UTC)
         self.logger = logger or logging.getLogger(__name__)
 
@@ -149,7 +151,10 @@ class LeagueScheduler:
                 return
             if _ensure_aware(round_item.submission_start_at) > datetime.now(UTC):
                 return
-            blocks = build_round_announcement_blocks(round_item)
+            gif_url = fetch_gif_url(
+                round_item.prompt, self.giphy_api_key, logger=self.logger
+            )
+            blocks = build_round_announcement_blocks(round_item, gif_url)
             result = self.slack_client.chat_postMessage(
                 channel=league.channel_id, text="Round announcement", blocks=blocks
             )

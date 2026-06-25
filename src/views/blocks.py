@@ -197,8 +197,8 @@ def build_admin_modal(league, round_item, private_metadata: dict):
     }
 
 
-def build_round_announcement_blocks(round_data):
-    return [
+def build_round_announcement_blocks(round_data, gif_url: str | None = None):
+    blocks = [
         {
             "type": "header",
             "text": {
@@ -213,29 +213,42 @@ def build_round_announcement_blocks(round_data):
                 "text": f"*Prompt:* *{round_data.prompt}*",
             },
         },
-        {
-            "type": "context",
-            "elements": [
-                {
-                    "type": "mrkdwn",
-                    "text": (
-                        f"Submissions open until {_slack_date(round_data.submission_end_at)}"
-                    ),
-                }
-            ],
-        },
-        {
-            "type": "actions",
-            "elements": [
-                {
-                    "type": "button",
-                    "text": {"type": "plain_text", "text": "Submit song"},
-                    "action_id": "submit_song",
-                    "value": round_data.id,
-                }
-            ],
-        },
     ]
+    if gif_url:
+        blocks.append(
+            {
+                "type": "image",
+                "image_url": gif_url,
+                "alt_text": round_data.prompt,
+            }
+        )
+    blocks.extend(
+        [
+            {
+                "type": "context",
+                "elements": [
+                    {
+                        "type": "mrkdwn",
+                        "text": (
+                            f"Submissions open until {_slack_date(round_data.submission_end_at)}"
+                        ),
+                    }
+                ],
+            },
+            {
+                "type": "actions",
+                "elements": [
+                    {
+                        "type": "button",
+                        "text": {"type": "plain_text", "text": "Submit song"},
+                        "action_id": "submit_song",
+                        "value": round_data.id,
+                    }
+                ],
+            },
+        ]
+    )
+    return blocks
 
 
 def build_submission_modal(
