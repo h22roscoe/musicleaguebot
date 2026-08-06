@@ -27,7 +27,7 @@ def fetch_gif_url(prompt: str, api_key: str | None, logger=None) -> str | None:
             GIPHY_SEARCH_URL,
             params={
                 "api_key": api_key,
-                "q": prompt.strip(),
+                "q": prompt.strip()[:50],
                 "limit": SEARCH_LIMIT,
                 "rating": "g",
             },
