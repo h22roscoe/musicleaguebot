@@ -17,6 +17,7 @@ from .giphy import fetch_gif_url
 from .league_service import (
     compute_leaderboard,
     compute_round_scores,
+    list_pending_voters,
     list_round_submissions,
 )
 
@@ -215,3 +216,11 @@ class LeagueScheduler:
                 f"Reminder: Round {round_item.number} {phase} closes in ~{hours}h."
             )
             self.slack_client.chat_postMessage(channel=league.channel_id, text=message)
+            if phase == "voting":
+                pending = list_pending_voters(session, round_id)
+                if pending:
+                    mentions = " ".join(f"<@{user_id}>" for user_id in pending)
+                    self.slack_client.chat_postMessage(
+                        channel=league.channel_id,
+                        text=f"{mentions} don't forget to vote!",
+                    )

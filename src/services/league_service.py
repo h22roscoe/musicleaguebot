@@ -159,6 +159,24 @@ def get_user_submission(session, round_id: str, user_id: str) -> Submission | No
     )
 
 
+def list_pending_voters(session, round_id: str):
+    submitters = (
+        session.execute(
+            select(Submission.user_id).where(Submission.round_id == round_id)
+        )
+        .scalars()
+        .all()
+    )
+    voters = set(
+        session.execute(
+            select(Vote.voter_user_id).distinct().where(Vote.round_id == round_id)
+        )
+        .scalars()
+        .all()
+    )
+    return [user_id for user_id in submitters if user_id not in voters]
+
+
 def get_user_votes(session, round_id: str, voter_user_id: str):
     votes = (
         session.execute(
