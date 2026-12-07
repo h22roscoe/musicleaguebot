@@ -494,7 +494,16 @@ def skip_round(session, league: League, round_item: Round):
     if not next_round:
         return
 
-    start_time = _now() if was_active else round_item.submission_start_at
+    start_time = _now() if was_active else _ensure_aware(round_item.submission_start_at)
+    if (
+        league.submission_duration_minutes is None
+        or league.voting_duration_minutes is None
+    ):
+        # Explicit-deadline league: keep each round's own durations and the gaps
+        # between rounds, and pull the remaining rounds forward as a block.
+        delta = start_time - _ensure_aware(next_round.submission_start_at)
+        shift_future_rounds(session, league.id, next_round.number, delta)
+        return
     reschedule_from_round(session, league, next_round.number, start_time)
 
 
