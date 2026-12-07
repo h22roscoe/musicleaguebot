@@ -204,6 +204,8 @@ def create_submission(
     round_item = get_round(session, round_id)
     if not round_item:
         raise ValueError("Round not found.")
+    if round_item.league.status == "paused":
+        raise ValueError("League is paused.")
     now = _now()
     submission_end_at = _ensure_aware(round_item.submission_end_at)
     submission_start_at = _ensure_aware(round_item.submission_start_at)
@@ -264,6 +266,8 @@ def record_votes(
     round_item = get_round(session, round_id)
     if not round_item:
         raise ValueError("Round not found.")
+    if round_item.league.status == "paused":
+        raise ValueError("League is paused.")
     now = _now()
     voting_end_at = _ensure_aware(round_item.voting_end_at)
     voting_start_at = _ensure_aware(round_item.voting_start_at)

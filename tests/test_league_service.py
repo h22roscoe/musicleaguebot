@@ -127,6 +127,17 @@ def test_submission_only_allowed_while_window_open(session, clock):
         submit(session, r1, "U1")
 
 
+def test_submission_rejected_while_league_paused(session, clock):
+    league = make_league(session)
+    r1 = rounds_of(league)[0]
+    clock.advance(timedelta(hours=1))
+    ls.pause_league(league)
+    session.commit()
+
+    with pytest.raises(ValueError, match="League is paused"):
+        submit(session, r1, "U1")
+
+
 def test_resubmitting_replaces_previous_submission(session, clock):
     league = make_league(session)
     r1 = rounds_of(league)[0]
@@ -181,6 +192,16 @@ def test_voting_closed_after_deadline(session, voting_round, clock):
     clock.set(aware(r1.voting_end_at) + timedelta(seconds=1))
     with pytest.raises(ValueError, match="closed"):
         vote(session, r1, "U1", {subs["U2"].id: 3})
+
+
+def test_votes_rejected_while_league_paused(session, voting_round):
+    league, r1, subs = voting_round
+    ls.pause_league(league)
+    session.commit()
+
+    with pytest.raises(ValueError, match="League is paused"):
+        vote(session, r1, "U1", {subs["U2"].id: 3})
+    assert ls.get_user_votes(session, r1.id, "U1") == {}
 
 
 def test_pending_voters_are_submitters_who_have_not_voted(session, voting_round):
