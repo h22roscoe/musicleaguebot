@@ -346,11 +346,11 @@ def compute_leaderboard(session, league_id: str):
             Submission.user_id,
             func.coalesce(func.sum(Vote.points), 0).label("points"),
         )
-        .join(Vote, Vote.submission_id == Submission.id)
         .join(Round, Round.id == Submission.round_id)
+        .join(Vote, Vote.submission_id == Submission.id, isouter=True)
         .where(Round.league_id == league_id)
         .group_by(Submission.user_id)
-        .order_by(func.coalesce(func.sum(Vote.points), 0).desc())
+        .order_by(func.coalesce(func.sum(Vote.points), 0).desc(), Submission.user_id)
     ).all()
 
     return [{"user_id": row.user_id, "points": int(row.points)} for row in rows]

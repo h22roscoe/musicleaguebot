@@ -282,6 +282,19 @@ def test_leaderboard_sums_points_across_rounds(session, clock):
     assert [(row["user_id"], row["points"]) for row in board] == [
         ("U1", 9),
         ("U2", 6),
+        ("U3", 0),
+    ]
+
+
+def test_leaderboard_includes_submitters_with_no_points(session, voting_round):
+    league, r1, subs = voting_round
+    vote(session, r1, "U1", {subs["U2"].id: 3})
+
+    board = ls.compute_leaderboard(session, league.id)
+    assert [(row["user_id"], row["points"]) for row in board] == [
+        ("U2", 3),
+        ("U1", 0),
+        ("U3", 0),
     ]
 
 
