@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select
@@ -231,16 +232,25 @@ def create_submission(
     return submission
 
 
+def list_submissions_for_voting(session, round_id: str) -> list[Submission]:
+    """Return a round's submissions in a stable shuffled order.
+
+    Database order is submission order, which would hint at who submitted what.
+    Sorting by id and shuffling with the round id as the seed gives an order that
+    is unrelated to submission time but identical on every call, so the voting
+    post and every vote modal list the songs the same way.
+    """
+    submissions = sorted(list_round_submissions(session, round_id), key=lambda s: s.id)
+    random.Random(round_id).shuffle(submissions)
+    return submissions
+
+
 def list_votable_submissions(session, round_id: str, voter_user_id: str):
-    return (
-        session.execute(
-            select(Submission).where(
-                Submission.round_id == round_id, Submission.user_id != voter_user_id
-            )
-        )
-        .scalars()
-        .all()
-    )
+    return [
+        submission
+        for submission in list_submissions_for_voting(session, round_id)
+        if submission.user_id != voter_user_id
+    ]
 
 
 def record_votes(

@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from src.models import Round, Submission
 from src.services import league_service as ls
 
 from .conftest import MONDAY_9AM, aware, make_league, rounds_of
@@ -186,6 +187,65 @@ def test_pending_voters_are_submitters_who_have_not_voted(session, voting_round)
     _, r1, subs = voting_round
     vote(session, r1, "U1", {subs["U2"].id: 3})
     assert sorted(ls.list_pending_voters(session, r1.id)) == ["U2", "U3"]
+
+
+# --- voting order ---------------------------------------------------------------
+
+
+def _round_with_fixed_ids(session):
+    """A round and five submissions with fixed ids, inserted in user order."""
+    league = make_league(session, rounds=1)
+    r1 = rounds_of(league)[0]
+    fixed = Round(
+        id="R1",
+        league=league,
+        number=2,
+        prompt="Fixed",
+        submission_start_at=r1.submission_start_at,
+        submission_end_at=r1.submission_end_at,
+        voting_start_at=r1.voting_start_at,
+        voting_end_at=r1.voting_end_at,
+    )
+    session.add(fixed)
+    for idx in range(1, 6):
+        session.add(
+            Submission(
+                id=f"s{idx}",
+                round_id="R1",
+                user_id=f"U{idx}",
+                link=f"https://example.com/{idx}",
+            )
+        )
+    session.commit()
+    return fixed
+
+
+def test_voting_order_is_not_submission_order(session):
+    round_item = _round_with_fixed_ids(session)
+    inserted = [s.user_id for s in ls.list_round_submissions(session, round_item.id)]
+    assert inserted == ["U1", "U2", "U3", "U4", "U5"]
+
+    order = [s.user_id for s in ls.list_submissions_for_voting(session, "R1")]
+
+    assert sorted(order) == inserted
+    assert order != inserted
+
+
+def test_voting_order_is_stable_across_calls(session):
+    _round_with_fixed_ids(session)
+    first = [s.id for s in ls.list_submissions_for_voting(session, "R1")]
+    session.expire_all()
+    second = [s.id for s in ls.list_submissions_for_voting(session, "R1")]
+    assert first == second
+
+
+def test_vote_modal_order_is_post_order_without_own_song(session):
+    _round_with_fixed_ids(session)
+    post_order = [s.id for s in ls.list_submissions_for_voting(session, "R1")]
+
+    modal_order = [s.id for s in ls.list_votable_submissions(session, "R1", "U3")]
+
+    assert modal_order == [sid for sid in post_order if sid != "s3"]
 
 
 # --- scoring -----------------------------------------------------------------
