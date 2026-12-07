@@ -1,0 +1,32 @@
+# Slack app manifest: create the app at https://api.slack.com/apps
+# ("Create New App" → "From a manifest") and paste this in.
+display_information:
+  name: Music League
+  description: Run a Music League in a Slack channel
+  long_description: >-
+    Each round has a prompt. Players submit a song that best fits it, then vote
+    anonymously for their favourites. Scores are tallied at the end of every
+    round, with an overall leaderboard for the whole league.
+  background_color: "#1d1d1d"
+features:
+  bot_user:
+    display_name: Music League
+    always_online: true
+  slash_commands:
+    - command: /league_create
+      description: Create and schedule a new league in this channel
+      should_escape: false
+    - command: /league_admin
+      description: Pause, resume, extend, skip or edit the current league
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - commands
+settings:
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false
