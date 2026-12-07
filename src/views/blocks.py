@@ -230,7 +230,8 @@ def build_round_announcement_blocks(round_data, gif_url: str | None = None):
                     {
                         "type": "mrkdwn",
                         "text": (
-                            f"Submissions open until {_slack_date(round_data.submission_end_at)}"
+                            "Submissions open until "
+                            f"{_slack_date(round_data.submission_end_at)}"
                         ),
                     }
                 ],
@@ -366,7 +367,9 @@ def build_voting_post_blocks(round_data, submissions):
     ]
 
 
-def build_vote_modal(round_data, submissions, votes_per_player: int, existing_votes=None):
+def build_vote_modal(
+    round_data, submissions, votes_per_player: int, existing_votes=None
+):
     existing_votes = existing_votes or {}
     blocks = [
         {
@@ -407,10 +410,15 @@ def build_vote_modal(round_data, submissions, votes_per_player: int, existing_vo
 def build_results_blocks(round_data, round_scores, leaderboard_scores):
     round_lines = []
     for idx, row in enumerate(round_scores, start=1):
-        medal = {1: ":first_place_medal:", 2: ":second_place_medal:", 3: ":third_place_medal:"}.get(idx)
+        medal = {
+            1: ":first_place_medal:",
+            2: ":second_place_medal:",
+            3: ":third_place_medal:",
+        }.get(idx)
         prefix = medal if medal else f"{idx}."
         round_lines.append(
-            f"{prefix} *{row['title']}* by *{row['artist']}* — {row['points']} pts — <@{row['user_id']}>"
+            f"{prefix} *{row['title']}* by *{row['artist']}* — "
+            f"{row['points']} pts — <@{row['user_id']}>"
         )
     leaderboard_lines = []
     for idx, row in enumerate(leaderboard_scores, start=1):
