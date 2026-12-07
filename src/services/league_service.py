@@ -443,7 +443,7 @@ def resume_league(session, league: League):
     if league.status != "paused":
         raise ValueError("League is not paused.")
     if league.paused_at:
-        delta = _now() - league.paused_at
+        delta = _now() - _ensure_aware(league.paused_at)
         shift_future_rounds(session, league.id, 1, delta)
     league.status = "active"
     league.paused_at = None

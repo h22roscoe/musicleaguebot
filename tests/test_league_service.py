@@ -256,12 +256,6 @@ def test_extension_landing_on_weekend_rolls_to_monday(session):
     assert aware(r1.voting_end_at).weekday() == 0  # Monday
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason="Bug: SQLite returns paused_at without tzinfo, so resume_league "
-    "subtracts naive from aware",
-)
 def test_pause_and_resume_shifts_remaining_rounds_by_pause_length(session, clock):
     league = make_league(session, rounds=2)
     r2 = rounds_of(league)[1]
