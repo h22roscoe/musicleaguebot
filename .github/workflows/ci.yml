@@ -2,8 +2,12 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  # Pushes to main run this through the Deploy workflow, which deploys only
+  # if it passes.
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   check:
