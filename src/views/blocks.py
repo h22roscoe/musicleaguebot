@@ -615,3 +615,121 @@ def build_song_comment_blocks(song, comments: list[str]):
         quoted = "\n".join(f"> {line}" for line in _escape_mrkdwn(comment).splitlines())
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": quoted}})
     return blocks
+
+
+_MEDALS = {
+    1: ":first_place_medal:",
+    2: ":second_place_medal:",
+    3: ":third_place_medal:",
+}
+
+
+def _mentions(user_ids) -> str:
+    names = [f"<@{user_id}>" for user_id in user_ids]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def build_finale_blocks(league, leaderboard, stats):
+    """The post that ends a league: champion, podium and highlights."""
+    blocks = [
+        {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": f":trophy: {league.name} is over!",
+                "emoji": True,
+            },
+        }
+    ]
+    ranks = _competition_ranks(leaderboard)
+    champions = [
+        row["user_id"]
+        for rank, row in zip(ranks, leaderboard, strict=True)
+        if rank == 1 and row["points"] > 0
+    ]
+    if champions:
+        title = "Champion" if len(champions) == 1 else "Joint champions"
+        points = leaderboard[0]["points"]
+        blocks.append(
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": f"*{title}:* {_mentions(champions)} "
+                    f"with *{_plural(points, 'point')}*! :crown:",
+                },
+            }
+        )
+        podium = [
+            f"{_MEDALS[rank]} <@{row['user_id']}> — {row['points']} pts"
+            for rank, row in zip(ranks, leaderboard, strict=True)
+            if rank <= 3
+        ]
+        blocks.append(
+            {
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": "\n".join(podium)},
+            }
+        )
+    else:
+        blocks.append(
+            {
+                "type": "section",
+                "text": {"type": "mrkdwn", "text": "_No points were scored._"},
+            }
+        )
+
+    highlights = [
+        f"• {_plural(stats['rounds_played'], 'round')}, "
+        f"{_plural(stats['songs'], 'song')}, "
+        f"{_plural(stats['players'], 'player')}"
+    ]
+    top_song = stats.get("top_song")
+    if top_song:
+        highlights.append(
+            f"• *Top song:* *{_escape_mrkdwn(top_song['title'])}* by "
+            f"*{_escape_mrkdwn(top_song['artist'])}* "
+            f"({top_song['points']} pts in round {top_song['round_number']}, "
+            f"picked by <@{top_song['user_id']}>)"
+        )
+    most_wins = stats.get("most_round_wins")
+    if most_wins:
+        highlights.append(
+            f"• *Most round wins:* {_mentions(most_wins['user_ids'])} "
+            f"({most_wins['wins']})"
+        )
+    most_discussed = stats.get("most_discussed")
+    if most_discussed:
+        highlights.append(
+            f"• *Most talked about:* *{_escape_mrkdwn(most_discussed['title'])}* "
+            f"by *{_escape_mrkdwn(most_discussed['artist'])}* "
+            f"({_plural(most_discussed['comments'], 'comment')}, "
+            f"picked by <@{most_discussed['user_id']}>)"
+        )
+    blocks.append({"type": "divider"})
+    blocks.append(
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": "*Highlights*\n" + "\n".join(highlights),
+            },
+        }
+    )
+    blocks.append(
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": "Thanks for playing! Start another league "
+                    "with `/league_create`.",
+                }
+            ],
+        }
+    )
+    return blocks

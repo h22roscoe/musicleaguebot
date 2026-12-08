@@ -206,3 +206,64 @@ def test_song_comment_blocks_stay_under_slacks_block_limit():
         {"title": "A", "artist": "X"}, ["hi"] * 80
     )
     assert len(rendered) == 50
+
+
+FINALE_LEAGUE = SimpleNamespace(name="Office League")
+FINALE_STATS = {
+    "rounds_played": 3,
+    "songs": 9,
+    "players": 3,
+    "top_song": {
+        "title": "Song <A>",
+        "artist": "Band",
+        "user_id": "U2",
+        "points": 6,
+        "round_number": 1,
+    },
+    "most_round_wins": {"wins": 2, "user_ids": ["U2"]},
+    "most_discussed": {
+        "title": "Song B",
+        "artist": "Other",
+        "user_id": "U3",
+        "comments": 1,
+    },
+}
+
+
+def test_finale_names_champion_podium_and_highlights():
+    leaderboard = [
+        {"user_id": "U2", "points": 9},
+        {"user_id": "U3", "points": 5},
+        {"user_id": "U1", "points": 5},
+        {"user_id": "U4", "points": 1},
+    ]
+    text = _text(blocks.build_finale_blocks(FINALE_LEAGUE, leaderboard, FINALE_STATS))
+    assert "Office League is over!" in text
+    assert "*Champion:* <@U2> with *9 points*" in text
+    assert ":second_place_medal: <@U3>" in text
+    assert ":second_place_medal: <@U1>" in text
+    assert "<@U4>" not in text
+    assert "3 rounds, 9 songs, 3 players" in text
+    assert "*Top song:* *Song &lt;A&gt;* by *Band* (6 pts in round 1" in text
+    assert "*Most round wins:* <@U2> (2)" in text
+    assert "(1 comment, picked by <@U3>)" in text
+
+
+def test_finale_shares_the_title_between_tied_champions():
+    leaderboard = [
+        {"user_id": "U1", "points": 4},
+        {"user_id": "U2", "points": 4},
+        {"user_id": "U3", "points": 4},
+    ]
+    text = _text(blocks.build_finale_blocks(FINALE_LEAGUE, leaderboard, FINALE_STATS))
+    assert "*Joint champions:* <@U1>, <@U2> and <@U3> with *4 points*" in text
+
+
+def test_finale_without_points_skips_podium_and_highlights():
+    stats = {"rounds_played": 1, "songs": 2, "players": 2}
+    leaderboard = [{"user_id": "U1", "points": 0}, {"user_id": "U2", "points": 0}]
+    text = _text(blocks.build_finale_blocks(FINALE_LEAGUE, leaderboard, stats))
+    assert "No points were scored" in text
+    assert "medal" not in text
+    assert "Top song" not in text
+    assert "1 round, 2 songs, 2 players" in text
