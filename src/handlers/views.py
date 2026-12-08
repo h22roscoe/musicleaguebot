@@ -23,7 +23,11 @@ from ..services.league_service import (
     skip_round,
     update_round_prompt,
 )
-from ..views.blocks import build_round_announcement_blocks, build_round_prompts_modal
+from ..views.blocks import (
+    COMMENT_BLOCK_PREFIX,
+    build_round_announcement_blocks,
+    build_round_prompts_modal,
+)
 
 WEEKEND_ERROR = "Pick a weekday: rounds don't start or end at weekends."
 
@@ -234,7 +238,13 @@ def register(app: App, session_factory, scheduler):
         user_id = body["user"]["id"]
         values = body["view"]["state"]["values"]
         votes_by_submission = {}
+        comments_by_submission = {}
         for block_id, action_values in values.items():
+            if block_id.startswith(COMMENT_BLOCK_PREFIX):
+                comment = (action_values.get("comment") or {}).get("value")
+                submission_id = block_id.removeprefix(COMMENT_BLOCK_PREFIX)
+                comments_by_submission[submission_id] = comment or ""
+                continue
             action = action_values.get("points")
             if not action:
                 continue
@@ -262,6 +272,7 @@ def register(app: App, session_factory, scheduler):
                     voter_user_id=user_id,
                     votes_by_submission=votes_by_submission,
                     votes_per_player=round_item.league.votes_per_player,
+                    comments_by_submission=comments_by_submission,
                 )
         except Exception as exc:
             error_block = next(iter(values.keys()), "points")

@@ -114,6 +114,23 @@ def test_vote_modal_prefills_existing_points():
     assert inputs[0]["element"]["initial_value"] == "2"
 
 
+def test_vote_modal_has_optional_prefilled_comment_per_song():
+    subs = [
+        SimpleNamespace(id="s1", title="A", artist="X"),
+        SimpleNamespace(id="s2", title="B", artist="Y"),
+    ]
+    view = blocks.build_vote_modal(ROUND, subs, 3, existing_comments={"s2": "Nice"})
+    comments = {
+        b["block_id"]: b
+        for b in view["blocks"]
+        if b.get("block_id", "").startswith(blocks.COMMENT_BLOCK_PREFIX)
+    }
+    assert set(comments) == {"comment:s1", "comment:s2"}
+    assert all(b["optional"] for b in comments.values())
+    assert "initial_value" not in comments["comment:s1"]["element"]
+    assert comments["comment:s2"]["element"]["initial_value"] == "Nice"
+
+
 def _kickoff_league(**overrides):
     fields = dict(
         name="Office League",
@@ -170,3 +187,22 @@ def test_kickoff_says_point_for_a_single_vote():
     text = _text(blocks.build_kickoff_blocks(_kickoff_league(votes_per_player=1), []))
     assert "*1* point per round" in text
     assert "*Schedule* (0 rounds)" in text
+
+
+def test_song_comments_are_quoted_and_escaped():
+    song = {"title": "A <b>", "artist": "X & Y"}
+    rendered = blocks.build_song_comment_blocks(
+        song, ["Great\nreally great", "<!channel> listen"]
+    )
+    text = _text(rendered)
+    assert "*A &lt;b&gt;* by *X &amp; Y*" in text
+    assert "> Great\n> really great" in text
+    assert "> &lt;!channel&gt; listen" in text
+    assert "<!channel>" not in text
+
+
+def test_song_comment_blocks_stay_under_slacks_block_limit():
+    rendered = blocks.build_song_comment_blocks(
+        {"title": "A", "artist": "X"}, ["hi"] * 80
+    )
+    assert len(rendered) == 50

@@ -24,13 +24,14 @@ def submit(session, round_item, user, link="https://example.com/song", **kw):
     return sub
 
 
-def vote(session, round_item, voter, votes, per_player=3):
+def vote(session, round_item, voter, votes, per_player=3, comments=None):
     ls.record_votes(
         session,
         round_id=round_item.id,
         voter_user_id=voter,
         votes_by_submission=votes,
         votes_per_player=per_player,
+        comments_by_submission=comments,
     )
     session.commit()
 
@@ -231,6 +232,75 @@ def test_votes_rejected_while_league_paused(session, voting_round):
     with pytest.raises(ValueError, match="League is paused"):
         vote(session, r1, "U1", {subs["U2"].id: 3})
     assert ls.get_user_votes(session, r1.id, "U1") == {}
+
+
+def test_comments_are_saved_even_on_zero_point_songs(session, voting_round):
+    _, r1, subs = voting_round
+    vote(
+        session,
+        r1,
+        "U1",
+        {subs["U2"].id: 3, subs["U3"].id: 0},
+        comments={subs["U2"].id: " Banger ", subs["U3"].id: "Not for me"},
+    )
+
+    assert ls.get_user_comments(session, r1.id, "U1") == {
+        subs["U2"].id: "Banger",
+        subs["U3"].id: "Not for me",
+    }
+
+
+def test_revoting_replaces_comments_and_drops_blank_ones(session, voting_round):
+    _, r1, subs = voting_round
+    vote(session, r1, "U1", {subs["U2"].id: 3}, comments={subs["U2"].id: "First"})
+    vote(
+        session,
+        r1,
+        "U1",
+        {subs["U3"].id: 3},
+        comments={subs["U2"].id: "  ", subs["U3"].id: "Second"},
+    )
+
+    assert ls.get_user_comments(session, r1.id, "U1") == {subs["U3"].id: "Second"}
+
+
+def test_votes_without_comments_leave_comments_alone(session, voting_round):
+    _, r1, subs = voting_round
+    vote(session, r1, "U1", {subs["U2"].id: 3}, comments={subs["U2"].id: "Keep"})
+    vote(session, r1, "U1", {subs["U3"].id: 3})
+
+    assert ls.get_user_comments(session, r1.id, "U1") == {subs["U2"].id: "Keep"}
+
+
+def test_cannot_comment_on_own_submission(session, voting_round):
+    _, r1, subs = voting_round
+    with pytest.raises(ValueError, match="own submission"):
+        vote(session, r1, "U1", {subs["U2"].id: 3}, comments={subs["U1"].id: "Me!"})
+
+
+def test_comment_length_is_capped(session, voting_round):
+    _, r1, subs = voting_round
+    with pytest.raises(ValueError, match="at most 500"):
+        vote(
+            session,
+            r1,
+            "U1",
+            {subs["U2"].id: 3},
+            comments={subs["U2"].id: "x" * 501},
+        )
+
+
+def test_round_comments_are_grouped_by_song_without_voters(session, voting_round):
+    _, r1, subs = voting_round
+    vote(session, r1, "U1", {subs["U2"].id: 3}, comments={subs["U2"].id: "from U1"})
+    vote(session, r1, "U3", {subs["U2"].id: 3}, comments={subs["U2"].id: "from U3"})
+    vote(session, r1, "U2", {subs["U3"].id: 3}, comments={subs["U3"].id: "from U2"})
+
+    comments = ls.list_round_comments(session, r1.id)
+    assert sorted(comments[subs["U2"].id]) == ["from U1", "from U3"]
+    assert comments[subs["U3"].id] == ["from U2"]
+    assert subs["U1"].id not in comments
+    assert ls.list_round_comments(session, r1.id) == comments
 
 
 def test_pending_voters_are_submitters_who_have_not_voted(session, voting_round):

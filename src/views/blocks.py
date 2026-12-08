@@ -474,16 +474,28 @@ def build_voting_post_blocks(round_data, submissions):
     ]
 
 
+COMMENT_BLOCK_PREFIX = "comment:"
+
+
 def build_vote_modal(
-    round_data, submissions, votes_per_player: int, existing_votes=None
+    round_data,
+    submissions,
+    votes_per_player: int,
+    existing_votes=None,
+    existing_comments=None,
 ):
     existing_votes = existing_votes or {}
+    existing_comments = existing_comments or {}
     blocks = [
         {
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": f"Allocate *{votes_per_player}* points across submissions.",
+                "text": (
+                    f"Allocate *{votes_per_player}* points across submissions.\n"
+                    "Comments are optional, allowed on any song, and posted "
+                    "anonymously with the results."
+                ),
             },
         }
     ]
@@ -501,6 +513,23 @@ def build_vote_modal(
                     "action_id": "points",
                     "initial_value": initial_value,
                 },
+            }
+        )
+        comment_element = {
+            "type": "plain_text_input",
+            "action_id": "comment",
+            "max_length": 500,
+            "placeholder": {"type": "plain_text", "text": "Anonymous comment"},
+        }
+        if existing_comments.get(submission.id):
+            comment_element["initial_value"] = existing_comments[submission.id]
+        blocks.append(
+            {
+                "type": "input",
+                "block_id": f"{COMMENT_BLOCK_PREFIX}{submission.id}",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "Comment"},
+                "element": comment_element,
             }
         )
     return {
@@ -559,3 +588,30 @@ def build_results_blocks(round_data, round_scores, leaderboard_scores):
         },
         {"type": "section", "text": {"type": "mrkdwn", "text": leaderboard_text}},
     ]
+
+
+def _escape_mrkdwn(text: str) -> str:
+    """Escape user text so it can't form Slack mentions or links."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def build_song_comment_blocks(song, comments: list[str]):
+    """One thread reply under the round results: a song and its anonymous
+    comments. Each comment gets its own block to stay under Slack's per-block
+    text limit."""
+    blocks = [
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
+                    f":speech_balloon: *{_escape_mrkdwn(song['title'])}* "
+                    f"by *{_escape_mrkdwn(song['artist'])}*"
+                ),
+            },
+        }
+    ]
+    for comment in comments[:49]:
+        quoted = "\n".join(f"> {line}" for line in _escape_mrkdwn(comment).splitlines())
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": quoted}})
+    return blocks
