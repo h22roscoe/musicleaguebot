@@ -5,9 +5,10 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select
 
-from ..models import League, Round, Submission, Vote
+from ..models import League, Round, Submission, Vote, VoteComment
 
 ROUND_GAP_MINUTES = 5
+COMMENT_MAX_LENGTH = 500
 
 
 def _now():
@@ -167,6 +168,39 @@ def get_user_votes(session, round_id: str, voter_user_id: str):
     return {vote.submission_id: vote.points for vote in votes}
 
 
+def get_user_comments(session, round_id: str, voter_user_id: str) -> dict[str, str]:
+    comments = (
+        session.execute(
+            select(VoteComment).where(
+                VoteComment.round_id == round_id,
+                VoteComment.voter_user_id == voter_user_id,
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {comment.submission_id: comment.text for comment in comments}
+
+
+def list_round_comments(session, round_id: str) -> dict[str, list[str]]:
+    """Comment texts per submission id, without voters, in a shuffled order
+    that's stable for the round so it can't hint at who wrote what."""
+    comments = (
+        session.execute(
+            select(VoteComment)
+            .where(VoteComment.round_id == round_id)
+            .order_by(VoteComment.id)
+        )
+        .scalars()
+        .all()
+    )
+    random.Random(round_id).shuffle(comments)
+    by_submission: dict[str, list[str]] = {}
+    for comment in comments:
+        by_submission.setdefault(comment.submission_id, []).append(comment.text)
+    return by_submission
+
+
 def create_submission(
     session,
     *,
@@ -238,7 +272,10 @@ def record_votes(
     voter_user_id: str,
     votes_by_submission: dict[str, int],
     votes_per_player: int,
+    comments_by_submission: dict[str, str] | None = None,
 ):
+    """Replace a voter's votes for a round. When comments_by_submission is
+    given, it also replaces their comments; blank comments are dropped."""
     round_item = get_round(session, round_id)
     if not round_item:
         raise ValueError("Round not found.")
@@ -274,11 +311,43 @@ def record_votes(
             raise ValueError("You cannot vote for your own submission.")
         votes_to_add.append((submission_id, points))
 
+    comments_to_add = []
+    for submission_id, text in (comments_by_submission or {}).items():
+        text = (text or "").strip()
+        if not text:
+            continue
+        submission = submissions_by_id.get(submission_id)
+        if not submission:
+            raise ValueError("Invalid submission selection.")
+        if submission.user_id == voter_user_id:
+            raise ValueError("You cannot comment on your own submission.")
+        if len(text) > COMMENT_MAX_LENGTH:
+            raise ValueError(
+                f"Comments can be at most {COMMENT_MAX_LENGTH} characters."
+            )
+        comments_to_add.append((submission_id, text))
+
     session.execute(
         delete(Vote).where(
             Vote.round_id == round_id, Vote.voter_user_id == voter_user_id
         )
     )
+    if comments_by_submission is not None:
+        session.execute(
+            delete(VoteComment).where(
+                VoteComment.round_id == round_id,
+                VoteComment.voter_user_id == voter_user_id,
+            )
+        )
+        for submission_id, text in comments_to_add:
+            session.add(
+                VoteComment(
+                    round_id=round_id,
+                    submission_id=submission_id,
+                    voter_user_id=voter_user_id,
+                    text=text,
+                )
+            )
 
     for submission_id, points in votes_to_add:
         session.add(
