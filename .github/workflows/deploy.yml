@@ -1,0 +1,99 @@
+name: Deploy
+
+# Deploys main to Fly.io, guarded by:
+# - CI must pass on the exact commit first.
+# - The "production" environment needs a reviewer to approve every deploy,
+#   only allows main, and is the only place FLY_API_TOKEN is stored.
+# - Changes to database migrations are refused unless run by hand with
+#   allow_migrations ticked (migrations still have to be run on the machine).
+# - SQLite lives on a single Fly volume, so there must only ever be one machine.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      allow_migrations:
+        description: >-
+          This deploy includes database migrations. I've checked no league is
+          running and will run alembic upgrade head straight after.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One deploy at a time, and never cancel one halfway through.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+    permissions:
+      contents: read
+      deployments: read
+    env:
+      FLY_APP: musicleaguebot
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check for database migrations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALLOW_MIGRATIONS: ${{ inputs.allow_migrations && 'true' || 'false' }}
+        run: .github/scripts/check-migrations.sh
+
+      - uses: superfly/flyctl-actions/setup-flyctl@fc53c09e1bc3be6f54706524e3b82c4f462f77be # 1.5
+        with:
+          version: 0.5.28
+
+      - name: Check there is at most one machine
+        run: |
+          count=$(flyctl machines list -a "$FLY_APP" --json | jq 'length')
+          if [ "$count" -gt 1 ]; then
+            echo "::error::$FLY_APP has $count machines; SQLite on one volume needs exactly one."
+            exit 1
+          fi
+
+      - name: Deploy
+        run: >-
+          flyctl deploy -a "$FLY_APP"
+          --remote-only --ha=false --smoke-checks --wait-timeout 5m
+          --image-label "git-${GITHUB_SHA::7}"
+
+      - name: Check the bot stayed up
+        run: |
+          sleep 60
+          machines=$(flyctl machines list -a "$FLY_APP" --json)
+          count=$(jq 'length' <<<"$machines")
+          states=$(jq -r '[.[].state] | join(",")' <<<"$machines")
+          echo "machines=$count states=$states"
+          if [ "$count" -ne 1 ] || [ "$states" != "started" ]; then
+            echo "::error::Expected one started machine, got $count ($states). Check fly logs; roll back with the steps in the summary."
+            exit 1
+          fi
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Deploy ${GITHUB_SHA::7} (${{ job.status }})"
+            echo "Image label: \`git-${GITHUB_SHA::7}\`"
+            echo
+            echo "To roll back: \`fly releases -a $FLY_APP --image\`, then"
+            echo "\`fly deploy -a $FLY_APP --ha=false --image <previous image>\`."
+          } >> "$GITHUB_STEP_SUMMARY"

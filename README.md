@@ -75,6 +75,25 @@ fly deploy
 
 Keep `min_machines_running = 1`: in Socket Mode the bot receives no inbound HTTP traffic, so Fly would otherwise stop the machine and the scheduler with it.
 
+### Automatic deploys
+
+`.github/workflows/deploy.yml` deploys `main` to Fly after CI passes, and only once a reviewer approves the run. One-time setup:
+
+1. Create a token that can only deploy this app:
+   `fly tokens create deploy -a musicleaguebot --expiry 8760h`
+2. In GitHub → Settings → Environments, create **production**:
+   - **Required reviewers**: yourself
+   - **Deployment branches**: `main` only
+   - **Environment secret** `FLY_API_TOKEN`: the token from step 1
+
+Then every push to `main` waits in Actions for your approval before it deploys. The workflow:
+
+- refuses to deploy changes to `alembic/versions`. When no league is running, start it by hand (Actions → Deploy → Run workflow) with **allow migrations** ticked, then run `fly ssh console -a musicleaguebot -C "uv run alembic upgrade head"` as soon as it finishes. The first deploy through the workflow needs this too, because it can't yet tell what's live;
+- refuses if the app has more than one machine (SQLite on one volume), deploys with `--ha=false`, and checks a minute later that the bot is still running;
+- tags each image `git-<sha>`. To roll back: `fly releases -a musicleaguebot --image`, then `fly deploy -a musicleaguebot --ha=false --image <previous image>`.
+
+A deploy restarts the bot for a few seconds. Anything due during that time runs as soon as it's back, but a reminder that falls exactly in that window is skipped.
+
 ## Development
 
 ```sh

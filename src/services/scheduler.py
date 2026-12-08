@@ -23,6 +23,11 @@ from .league_service import (
 
 REMINDER_OFFSETS = [timedelta(hours=24), timedelta(hours=1)]
 
+# On restart, only catch up rounds whose voting ended this recently. Older ones
+# are left over from abandoned leagues, and posting their results now would
+# only confuse a channel that moved on long ago.
+CATCH_UP_WINDOW = timedelta(days=2)
+
 
 def _ensure_aware(dt: datetime) -> datetime:
     if dt.tzinfo is None:
@@ -89,14 +94,26 @@ class LeagueScheduler:
                     .join(League)
                     .where(League.status == "active")
                     .where(~Round.status.in_({"closed", "skipped"}))
+                    .order_by(Round.league_id, Round.number)
                 )
                 .scalars()
                 .all()
             )
+            # Include rounds whose deadlines passed while the bot was down:
+            # schedule_round runs overdue steps straight away, so a round
+            # whose voting closed during a restart still gets its results.
+            # Rounds that ended before CATCH_UP_WINDOW are left alone.
+            cutoff = datetime.now(UTC) - CATCH_UP_WINDOW
             for round_item in rounds:
-                voting_end_at = _ensure_aware(round_item.voting_end_at)
-                if voting_end_at > datetime.now(UTC):
-                    self.schedule_round(round_item)
+                if _ensure_aware(round_item.voting_end_at) < cutoff:
+                    self.logger.warning(
+                        "Not catching up round %s (league %s): voting ended %s",
+                        round_item.id,
+                        round_item.league_id,
+                        round_item.voting_end_at,
+                    )
+                    continue
+                self.schedule_round(round_item)
 
     def reset_jobs(self):
         self.scheduler.remove_all_jobs()
