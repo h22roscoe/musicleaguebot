@@ -11,6 +11,16 @@ def _slack_date(dt: datetime, fmt: str = "{date} {time}"):
     return f"<!date^{ts}^{fmt}|{dt.isoformat()}>"
 
 
+PROMPTS_UP_FRONT_OPTION = {
+    "text": {"type": "plain_text", "text": "Announce all prompts up front"},
+    "description": {
+        "type": "plain_text",
+        "text": "List every round's prompt in the kickoff post",
+    },
+    "value": "announce_prompts_up_front",
+}
+
+
 def build_league_config_modal(private_metadata: dict | None = None):
     view = {
         "type": "modal",
@@ -24,6 +34,22 @@ def build_league_config_modal(private_metadata: dict | None = None):
                 "block_id": "league_name",
                 "label": {"type": "plain_text", "text": "League name"},
                 "element": {"type": "plain_text_input", "action_id": "value"},
+            },
+            {
+                "type": "input",
+                "block_id": "league_description",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "Theme or description"},
+                "hint": {
+                    "type": "plain_text",
+                    "text": "Shown in the kickoff post.",
+                },
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "value",
+                    "multiline": True,
+                    "max_length": 1000,
+                },
             },
             {
                 "type": "input",
@@ -43,6 +69,18 @@ def build_league_config_modal(private_metadata: dict | None = None):
                     "type": "plain_text_input",
                     "action_id": "value",
                     "initial_value": "3",
+                },
+            },
+            {
+                "type": "input",
+                "block_id": "kickoff_options",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "Kickoff"},
+                "element": {
+                    "type": "checkboxes",
+                    "action_id": "value",
+                    "options": [PROMPTS_UP_FRONT_OPTION],
+                    "initial_options": [PROMPTS_UP_FRONT_OPTION],
                 },
             },
         ],
@@ -249,6 +287,75 @@ def build_round_announcement_blocks(round_data, gif_url: str | None = None):
             },
         ]
     )
+    return blocks
+
+
+def build_kickoff_blocks(league, rounds):
+    """The post that opens a league: theme, rules and the full schedule."""
+    blocks = [
+        {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": f":tada: {league.name} is starting!",
+                "emoji": True,
+            },
+        }
+    ]
+    if league.description:
+        quoted = "\n".join(f"> {line}" for line in league.description.splitlines())
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": quoted}})
+
+    points = league.votes_per_player
+    rules = "\n".join(
+        [
+            "*How it works*",
+            "• Each round has a prompt. When it opens, hit *Submit song* and pick "
+            "one track that fits. You can change it until submissions close.",
+            "• When submissions close, every song is posted in a random order "
+            "with no names attached, and voting opens.",
+            f"• Everyone gets *{points}* point{'s' if points != 1 else ''} per "
+            "round to spread across the songs. They must all be used, and you "
+            "can't vote for your own.",
+            "• When voting closes, the results reveal who picked what and the "
+            "overall leaderboard updates.",
+            "• Reminders go out 24 hours and 1 hour before each deadline.",
+        ]
+    )
+    blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": rules}})
+    blocks.append({"type": "divider"})
+    blocks.append(
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": f"*Schedule* ({len(rounds)} round"
+                f"{'s' if len(rounds) != 1 else ''})",
+            },
+        }
+    )
+    date_fmt = "{date_short_pretty} {time}"
+    for round_item in sorted(rounds, key=lambda r: r.number):
+        if league.announce_prompts_up_front:
+            prompt = f"*{round_item.prompt}*"
+        else:
+            prompt = "_prompt revealed when the round opens_"
+        blocks.append(
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": (
+                        f"*Round {round_item.number}:* {prompt}\n"
+                        f"Opens {_slack_date(round_item.submission_start_at, date_fmt)}"
+                        " · submit by "
+                        f"{_slack_date(round_item.submission_end_at, date_fmt)}"
+                        " · vote by "
+                        f"{_slack_date(round_item.voting_end_at, date_fmt)}"
+                    ),
+                },
+            }
+        )
     return blocks
 
 

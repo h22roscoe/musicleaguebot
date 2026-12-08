@@ -52,6 +52,35 @@ def test_create_league_schedules_rounds_back_to_back(session):
     assert aware(r1.voting_start_at) == aware(r1.submission_end_at)
 
 
+def test_create_league_stores_description_and_kickoff_setting(session):
+    league = make_league(session)
+    assert league.description is None
+    assert league.announce_prompts_up_front is True
+
+    other = ls.create_league(
+        session,
+        channel_id="C999",
+        creator_user_id="U1",
+        name="Themed",
+        rounds_count=1,
+        votes_per_player=3,
+        round1_start_at=MONDAY_9AM,
+        round_data=[
+            {
+                "prompt": "Covers",
+                "submission_end_at": MONDAY_9AM + timedelta(days=1),
+                "voting_end_at": MONDAY_9AM + timedelta(days=2),
+            }
+        ],
+        description="Only covers this time",
+        announce_prompts_up_front=False,
+    )
+    session.commit()
+    session.refresh(other)
+    assert other.description == "Only covers this time"
+    assert other.announce_prompts_up_front is False
+
+
 def test_create_league_rejects_voting_deadline_before_submission_deadline(session):
     with pytest.raises(ValueError, match="voting deadline"):
         ls.create_league(

@@ -6,7 +6,7 @@ Each round has a **prompt** ("songs about the weather", "a cover better than the
 
 ## How a league runs
 
-1. **Create.** Someone runs `/league_create` in the channel, names the league, picks the number of rounds and how many points each player gets to give out per round, then sets a prompt and deadlines for every round.
+1. **Create.** Someone runs `/league_create` in the channel, names the league, picks the number of rounds and how many points each player gets to give out per round, then sets a prompt and deadlines for every round. They can also add a theme or description. The bot then posts a **kickoff** message with the theme, the rules and the full schedule. Every round's prompt is listed unless **Announce all prompts up front** is unticked, in which case each prompt stays hidden until its round opens.
 2. **Submit.** When a round opens, the bot announces the prompt (with a matching GIF if Giphy is configured). Players hit **Submit song** to share a link, plus an optional title, artist and note. Submissions can be changed until the deadline.
 3. **Vote.** When submissions close, the bot posts every song without saying who sent it. Players hit **Vote** and spread their points across the other songs (you can't vote for your own). Votes can be changed until voting closes.
 4. **Results.** When voting closes, the bot posts the round's ranking, revealing who submitted each song, and the updated league leaderboard. The next round opens five minutes later.

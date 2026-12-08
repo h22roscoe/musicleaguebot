@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     ForeignKey,
@@ -11,6 +12,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.orm import declarative_base, relationship
 
@@ -26,6 +28,7 @@ class League(Base):
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     name = Column(String(120), nullable=False)
+    description = Column(String(1000), nullable=True)
     channel_id = Column(String(32), nullable=False)
     creator_user_id = Column(String(32), nullable=False)
     rounds_count = Column(Integer, nullable=False)
@@ -35,6 +38,10 @@ class League(Base):
     start_at = Column(DateTime(timezone=True), nullable=True)
     status = Column(String(20), nullable=False, default="active")
     paused_at = Column(DateTime(timezone=True), nullable=True)
+    announce_prompts_up_front = Column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    kickoff_ts = Column(String(40), nullable=True)
     created_at = Column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

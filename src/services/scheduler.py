@@ -9,6 +9,7 @@ from sqlalchemy import select
 from ..db import session_scope
 from ..models import League, Round
 from ..views.blocks import (
+    build_kickoff_blocks,
     build_results_blocks,
     build_round_announcement_blocks,
     build_voting_post_blocks,
@@ -62,6 +63,20 @@ class LeagueScheduler:
                 return
             for round_item in league.rounds:
                 self.schedule_round(round_item)
+
+    def post_kickoff(self, league_id: str):
+        """Post the league's kickoff message once, before any round is announced."""
+        with session_scope(self.session_factory) as session:
+            league = session.get(League, league_id)
+            if not league or league.kickoff_ts:
+                return
+            blocks = build_kickoff_blocks(league, league.rounds)
+            result = self.slack_client.chat_postMessage(
+                channel=league.channel_id,
+                text=f"{league.name} is starting!",
+                blocks=blocks,
+            )
+            league.kickoff_ts = result.get("ts")
 
     def schedule_round(self, round_item: Round):
         if round_item.status in {"closed", "skipped"}:

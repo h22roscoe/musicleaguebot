@@ -51,6 +51,8 @@ def create_league(
     votes_per_player: int,
     round1_start_at: datetime | None,
     round_data: list[dict],
+    description: str | None = None,
+    announce_prompts_up_front: bool = True,
 ) -> League:
     if rounds_count <= 0:
         raise ValueError("Rounds count must be positive.")
@@ -61,6 +63,8 @@ def create_league(
 
     league = League(
         name=name,
+        description=description,
+        announce_prompts_up_front=announce_prompts_up_front,
         channel_id=channel_id,
         creator_user_id=creator_user_id,
         rounds_count=rounds_count,

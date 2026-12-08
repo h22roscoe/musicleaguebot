@@ -6,8 +6,10 @@ from types import SimpleNamespace
 from sqlalchemy.orm import sessionmaker
 
 from src.handlers import views as view_handlers
+from src.models import League
+from src.views import blocks
 
-from .conftest import make_league, rounds_of
+from .conftest import MONDAY_9AM, make_league, rounds_of
 
 
 class StubApp:
@@ -91,3 +93,123 @@ def test_update_prompt_acks_before_fetching_gif(session, monkeypatch):
     rendered = json.dumps(update["blocks"])
     assert "Songs about trains" in rendered
     assert "https://gif.example/new.gif" in rendered
+
+
+def _config_body(*, description=None, checked=True):
+    values = {
+        "league_name": {"value": {"value": "Office League"}},
+        "rounds_count": {"value": {"value": "2"}},
+        "votes_per_player": {"value": {"value": "3"}},
+        "league_description": {"value": {"value": description}},
+        "kickoff_options": {
+            "value": {
+                "selected_options": (
+                    [blocks.PROMPTS_UP_FRONT_OPTION] if checked else []
+                )
+            }
+        },
+    }
+    return {
+        "view": {
+            "state": {"values": values},
+            "private_metadata": json.dumps(
+                {"channel_id": "C123", "creator_user_id": "U_CREATOR"}
+            ),
+        }
+    }
+
+
+def _run_config_step(session, body):
+    app = StubApp()
+    session_factory = sessionmaker(bind=session.get_bind(), future=True)
+    view_handlers.register(app, session_factory, SimpleNamespace())
+    acks = []
+    app.views["league_create"](ack=lambda **kw: acks.append(kw), body=body)
+    assert acks[0]["response_action"] == "push"
+    return json.loads(acks[0]["view"]["private_metadata"])
+
+
+def test_config_modal_defaults_to_announcing_prompts_up_front():
+    modal = blocks.build_league_config_modal({})
+    kickoff = next(b for b in modal["blocks"] if b["block_id"] == "kickoff_options")
+    assert kickoff["element"]["initial_options"] == [blocks.PROMPTS_UP_FRONT_OPTION]
+
+
+def test_config_step_carries_description_and_kickoff_setting(session):
+    metadata = _run_config_step(
+        session, _config_body(description="  Songs from films \n", checked=True)
+    )
+    assert metadata["league_description"] == "Songs from films"
+    assert metadata["announce_prompts_up_front"] is True
+
+
+def test_config_step_unchecked_box_turns_off_prompts_up_front(session):
+    metadata = _run_config_step(session, _config_body(checked=False))
+    assert metadata["league_description"] is None
+    assert metadata["announce_prompts_up_front"] is False
+
+
+def _prompts_body():
+    start = int(MONDAY_9AM.timestamp())
+    values = {
+        "start_at_1": {"value": {"selected_date_time": start}},
+        "prompt_1": {"value": {"value": "Openers"}},
+        "sub_end_at_1": {"value": {"selected_date_time": start + 86400}},
+        "vote_end_at_1": {"value": {"selected_date_time": start + 2 * 86400}},
+    }
+    metadata = {
+        "channel_id": "C123",
+        "creator_user_id": "U_CREATOR",
+        "league_name": "Office League",
+        "league_description": "Films",
+        "announce_prompts_up_front": False,
+        "rounds_count": 1,
+        "votes_per_player": 3,
+    }
+    return {
+        "view": {
+            "state": {"values": values},
+            "private_metadata": json.dumps(metadata),
+        }
+    }
+
+
+class OrderScheduler:
+    def __init__(self, events, fail_kickoff=False):
+        self.events = events
+        self.fail_kickoff = fail_kickoff
+
+    def post_kickoff(self, league_id):
+        self.events.append("kickoff")
+        if self.fail_kickoff:
+            raise RuntimeError("slack down")
+
+    def schedule_league(self, league_id):
+        self.events.append("schedule")
+
+
+def _create_league_via_modal(session, scheduler, events):
+    app = StubApp()
+    session_factory = sessionmaker(bind=session.get_bind(), future=True)
+    view_handlers.register(app, session_factory, scheduler)
+    app.views["league_prompts"](
+        ack=lambda **kw: events.append("ack"),
+        body=_prompts_body(),
+        client=RecordingClient(events),
+    )
+
+
+def test_create_posts_kickoff_before_scheduling_rounds(session):
+    events = []
+    _create_league_via_modal(session, OrderScheduler(events), events)
+
+    assert events == ["ack", "kickoff", "schedule", "ephemeral"]
+    league = session.query(League).one()
+    assert league.description == "Films"
+    assert league.announce_prompts_up_front is False
+
+
+def test_failed_kickoff_still_schedules_rounds(session):
+    events = []
+    _create_league_via_modal(session, OrderScheduler(events, fail_kickoff=True), events)
+    assert events == ["ack", "kickoff", "schedule", "ephemeral"]
