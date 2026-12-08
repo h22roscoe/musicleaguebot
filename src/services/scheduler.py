@@ -12,6 +12,7 @@ from ..views.blocks import (
     build_kickoff_blocks,
     build_results_blocks,
     build_round_announcement_blocks,
+    build_song_comment_blocks,
     build_voting_post_blocks,
 )
 from .giphy import fetch_gif_url
@@ -19,6 +20,7 @@ from .league_service import (
     compute_leaderboard,
     compute_round_scores,
     list_pending_voters,
+    list_round_comments,
     list_submissions_for_voting,
 )
 
@@ -234,6 +236,30 @@ class LeagueScheduler:
             )
             round_item.status = "closed"
             round_item.results_ts = result.get("ts")
+            if round_item.results_ts:
+                try:
+                    self._post_comment_thread(
+                        league.channel_id,
+                        round_item.results_ts,
+                        round_scores,
+                        list_round_comments(session, round_id),
+                    )
+                except Exception:
+                    # The round is closed and its results are up either way.
+                    self.logger.exception("Posting comments for %s failed", round_id)
+
+    def _post_comment_thread(self, channel_id, results_ts, round_scores, comments):
+        """Reply under the results with each song's comments, in results order."""
+        for song in round_scores:
+            song_comments = comments.get(song["submission_id"])
+            if not song_comments:
+                continue
+            self.slack_client.chat_postMessage(
+                channel=channel_id,
+                thread_ts=results_ts,
+                text=f"Comments on {song['title']}",
+                blocks=build_song_comment_blocks(song, song_comments),
+            )
 
     def _send_reminder(self, round_id: str, phase: str, offset: timedelta):
         with session_scope(self.session_factory) as session:

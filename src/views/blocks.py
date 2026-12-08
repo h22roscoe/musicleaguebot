@@ -588,3 +588,30 @@ def build_results_blocks(round_data, round_scores, leaderboard_scores):
         },
         {"type": "section", "text": {"type": "mrkdwn", "text": leaderboard_text}},
     ]
+
+
+def _escape_mrkdwn(text: str) -> str:
+    """Escape user text so it can't form Slack mentions or links."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def build_song_comment_blocks(song, comments: list[str]):
+    """One thread reply under the round results: a song and its anonymous
+    comments. Each comment gets its own block to stay under Slack's per-block
+    text limit."""
+    blocks = [
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": (
+                    f":speech_balloon: *{_escape_mrkdwn(song['title'])}* "
+                    f"by *{_escape_mrkdwn(song['artist'])}*"
+                ),
+            },
+        }
+    ]
+    for comment in comments[:49]:
+        quoted = "\n".join(f"> {line}" for line in _escape_mrkdwn(comment).splitlines())
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": quoted}})
+    return blocks
