@@ -112,3 +112,61 @@ def test_vote_modal_prefills_existing_points():
     view = blocks.build_vote_modal(ROUND, subs, 3, existing_votes={"s1": 2})
     inputs = [b for b in view["blocks"] if b["type"] == "input"]
     assert inputs[0]["element"]["initial_value"] == "2"
+
+
+def _kickoff_league(**overrides):
+    fields = dict(
+        name="Office League",
+        description="Songs from films\nNo soundtracks",
+        votes_per_player=3,
+        announce_prompts_up_front=True,
+    )
+    fields.update(overrides)
+    return SimpleNamespace(**fields)
+
+
+KICKOFF_ROUNDS = [
+    SimpleNamespace(
+        number=2,
+        prompt="Second prompt",
+        submission_start_at=datetime(2026, 3, 5, 9, tzinfo=UTC),
+        submission_end_at=datetime(2026, 3, 7, 9, tzinfo=UTC),
+        voting_end_at=datetime(2026, 3, 8, 9, tzinfo=UTC),
+    ),
+    SimpleNamespace(
+        number=1,
+        prompt="First prompt",
+        submission_start_at=datetime(2026, 3, 2, 9, tzinfo=UTC),
+        submission_end_at=datetime(2026, 3, 4, 9, tzinfo=UTC),
+        voting_end_at=datetime(2026, 3, 5, 9, tzinfo=UTC),
+    ),
+]
+
+
+def test_kickoff_shows_theme_rules_and_schedule_in_round_order():
+    text = _text(blocks.build_kickoff_blocks(_kickoff_league(), KICKOFF_ROUNDS))
+    assert "Office League is starting!" in text
+    assert "> Songs from films\n> No soundtracks" in text
+    assert "*3* points per round" in text
+    assert "*Schedule* (2 rounds)" in text
+    assert text.index("*Round 1:* *First prompt*") < text.index(
+        "*Round 2:* *Second prompt*"
+    )
+    first_open = int(datetime(2026, 3, 2, 9, tzinfo=UTC).timestamp())
+    assert f"<!date^{first_open}^" in text
+
+
+def test_kickoff_hides_prompts_when_not_announced_up_front():
+    league = _kickoff_league(announce_prompts_up_front=False, description=None)
+    rendered = blocks.build_kickoff_blocks(league, KICKOFF_ROUNDS)
+    text = _text(rendered)
+    assert "First prompt" not in text
+    assert "Second prompt" not in text
+    assert text.count("prompt revealed when the round opens") == 2
+    assert not any(b["text"]["text"].startswith(">") for b in rendered if "text" in b)
+
+
+def test_kickoff_says_point_for_a_single_vote():
+    text = _text(blocks.build_kickoff_blocks(_kickoff_league(votes_per_player=1), []))
+    assert "*1* point per round" in text
+    assert "*Schedule* (0 rounds)" in text

@@ -290,6 +290,75 @@ def build_round_announcement_blocks(round_data, gif_url: str | None = None):
     return blocks
 
 
+def build_kickoff_blocks(league, rounds):
+    """The post that opens a league: theme, rules and the full schedule."""
+    blocks = [
+        {
+            "type": "header",
+            "text": {
+                "type": "plain_text",
+                "text": f":tada: {league.name} is starting!",
+                "emoji": True,
+            },
+        }
+    ]
+    if league.description:
+        quoted = "\n".join(f"> {line}" for line in league.description.splitlines())
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": quoted}})
+
+    points = league.votes_per_player
+    rules = "\n".join(
+        [
+            "*How it works*",
+            "• Each round has a prompt. When it opens, hit *Submit song* and pick "
+            "one track that fits. You can change it until submissions close.",
+            "• When submissions close, every song is posted in a random order "
+            "with no names attached, and voting opens.",
+            f"• Everyone gets *{points}* point{'s' if points != 1 else ''} per "
+            "round to spread across the songs. They must all be used, and you "
+            "can't vote for your own.",
+            "• When voting closes, the results reveal who picked what and the "
+            "overall leaderboard updates.",
+            "• Reminders go out 24 hours and 1 hour before each deadline.",
+        ]
+    )
+    blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": rules}})
+    blocks.append({"type": "divider"})
+    blocks.append(
+        {
+            "type": "section",
+            "text": {
+                "type": "mrkdwn",
+                "text": f"*Schedule* ({len(rounds)} round"
+                f"{'s' if len(rounds) != 1 else ''})",
+            },
+        }
+    )
+    date_fmt = "{date_short_pretty} {time}"
+    for round_item in sorted(rounds, key=lambda r: r.number):
+        if league.announce_prompts_up_front:
+            prompt = f"*{round_item.prompt}*"
+        else:
+            prompt = "_prompt revealed when the round opens_"
+        blocks.append(
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": (
+                        f"*Round {round_item.number}:* {prompt}\n"
+                        f"Opens {_slack_date(round_item.submission_start_at, date_fmt)}"
+                        " · submit by "
+                        f"{_slack_date(round_item.submission_end_at, date_fmt)}"
+                        " · vote by "
+                        f"{_slack_date(round_item.voting_end_at, date_fmt)}"
+                    ),
+                },
+            }
+        )
+    return blocks
+
+
 def build_submission_modal(
     round_id: str,
     prompt: str,
