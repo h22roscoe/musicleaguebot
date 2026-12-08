@@ -94,7 +94,11 @@ def register(app: App, session_factory, scheduler):
                 errors[f"vote_end_at_{idx}"] = "Must be after submission deadline."
 
             round_data.append(
-                {"prompt": prompt, "submission_end_at": sub_end, "voting_end_at": vote_end}
+                {
+                    "prompt": prompt,
+                    "submission_end_at": sub_end,
+                    "voting_end_at": vote_end,
+                }
             )
 
         if errors:
@@ -252,7 +256,8 @@ def register(app: App, session_factory, scheduler):
 
         message = None
         announcement_ts = None
-        announcement_blocks = None
+        announcement_round_id = None
+        announcement_prompt = None
         try:
             with session_scope(session_factory) as session:
                 league = session.get(League, metadata.get("league_id"))
@@ -297,12 +302,8 @@ def register(app: App, session_factory, scheduler):
                     message = f"Updated prompt for round {round_item.number}."
                     if round_item.announcement_ts:
                         announcement_ts = round_item.announcement_ts
-                        gif_url = fetch_gif_url(
-                            round_item.prompt, scheduler.giphy_api_key
-                        )
-                        announcement_blocks = build_round_announcement_blocks(
-                            round_item, gif_url
-                        )
+                        announcement_round_id = round_item.id
+                        announcement_prompt = round_item.prompt
                 else:
                     raise ValueError("Unknown admin action.")
         except Exception as exc:
@@ -318,13 +319,24 @@ def register(app: App, session_factory, scheduler):
             "skip_round",
         }:
             scheduler.reset_jobs()
-        if channel_id and announcement_ts and announcement_blocks:
-            client.chat_update(
-                channel=channel_id,
-                ts=announcement_ts,
-                text="Round announcement",
-                blocks=announcement_blocks,
-            )
+        if channel_id and announcement_ts and announcement_round_id:
+            # Giphy can take up to 3s, so only call it after ack() to stay
+            # inside Slack's 3-second acknowledgement window.
+            gif_url = fetch_gif_url(announcement_prompt, scheduler.giphy_api_key)
+            announcement_blocks = None
+            with session_scope(session_factory) as session:
+                round_item = session.get(Round, announcement_round_id)
+                if round_item:
+                    announcement_blocks = build_round_announcement_blocks(
+                        round_item, gif_url
+                    )
+            if announcement_blocks:
+                client.chat_update(
+                    channel=channel_id,
+                    ts=announcement_ts,
+                    text="Round announcement",
+                    blocks=announcement_blocks,
+                )
         if channel_id and message:
             client.chat_postEphemeral(
                 channel=channel_id,

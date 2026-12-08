@@ -32,5 +32,11 @@ indent-style = "space"
 
 [dependency-groups]
 dev = [
+    "pytest>=9.2.0",
     "ruff>=0.14.14",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# anyio's pytest plugin (pulled in via httpx) warns on pytest 9; we don't use it
+addopts = "-p no:anyio"
