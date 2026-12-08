@@ -9,6 +9,7 @@ from sqlalchemy import select
 from ..db import session_scope
 from ..models import League, Round
 from ..views.blocks import (
+    build_finale_blocks,
     build_kickoff_blocks,
     build_results_blocks,
     build_round_announcement_blocks,
@@ -18,7 +19,10 @@ from ..views.blocks import (
 from .giphy import fetch_gif_url
 from .league_service import (
     compute_leaderboard,
+    compute_league_stats,
     compute_round_scores,
+    finish_league,
+    league_is_complete,
     list_pending_voters,
     list_round_comments,
     list_submissions_for_voting,
@@ -247,6 +251,34 @@ class LeagueScheduler:
                 except Exception:
                     # The round is closed and its results are up either way.
                     self.logger.exception("Posting comments for %s failed", round_id)
+            self._finish_if_complete(session, league)
+
+    def post_finale(self, league_id: str):
+        """End the league with a finale post if no rounds are left, e.g. after
+        the admin skips the last round."""
+        with session_scope(self.session_factory) as session:
+            league = session.get(League, league_id)
+            if league:
+                self._finish_if_complete(session, league)
+
+    def _finish_if_complete(self, session, league: League):
+        if league.status not in {"active", "paused"}:
+            return
+        session.flush()
+        if not league_is_complete(session, league.id):
+            return
+        leaderboard = compute_leaderboard(session, league.id)
+        stats = compute_league_stats(session, league.id)
+        try:
+            self.slack_client.chat_postMessage(
+                channel=league.channel_id,
+                text=f"{league.name} is over!",
+                blocks=build_finale_blocks(league, leaderboard, stats),
+            )
+        except Exception:
+            # Nothing would retry it, so finish the league anyway.
+            self.logger.exception("Finale post for %s failed", league.id)
+        finish_league(league)
 
     def _post_comment_thread(self, channel_id, results_ts, round_scores, comments):
         """Reply under the results with each song's comments, in results order."""

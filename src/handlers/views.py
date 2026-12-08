@@ -381,6 +381,11 @@ def register(app: App, session_factory, scheduler):
             "skip_round",
         }:
             scheduler.reset_jobs()
+        if action == "skip_round":
+            try:
+                scheduler.post_finale(metadata.get("league_id"))
+            except Exception:
+                logging.getLogger(__name__).exception("Finale after skip failed")
         if channel_id and announcement_ts and announcement_round_id:
             # Giphy can take up to 3s, so only call it after ack() to stay
             # inside Slack's 3-second acknowledgement window.

@@ -54,7 +54,8 @@ def test_kickoff_for_unknown_league_posts_nothing(session):
 
 
 def _closed_round_with_comments(session, clock):
-    league = make_league(session, rounds=1)
+    # Two rounds, so ending round 1 doesn't also post the finale.
+    league = make_league(session, rounds=2)
     r1 = rounds_of(league)[0]
     clock.advance(timedelta(hours=1))
     subs = {
@@ -122,7 +123,7 @@ def test_round_still_closes_when_comment_thread_fails(session, clock):
 
 
 def test_end_round_without_comments_posts_no_thread(session, clock):
-    league = make_league(session, rounds=1)
+    league = make_league(session, rounds=2)
     r1 = rounds_of(league)[0]
     r1.status = "voting"
     session.commit()
@@ -131,3 +132,75 @@ def test_end_round_without_comments_posts_no_thread(session, clock):
     _scheduler(session, slack)._end_round(r1.id)
 
     assert len(slack.posts) == 1
+
+
+class FailingFinaleSlack(FakeSlack):
+    def chat_postMessage(self, **kwargs):
+        if kwargs.get("text", "").endswith("is over!"):
+            raise RuntimeError("slack down")
+        return super().chat_postMessage(**kwargs)
+
+
+def _league_with_last_round_voting(session, rounds=2):
+    league = make_league(session, rounds=rounds)
+    *earlier, last = rounds_of(league)
+    for round_item in earlier:
+        round_item.status = "closed"
+    last.status = "voting"
+    session.commit()
+    return league, last
+
+
+def test_ending_the_last_round_posts_finale_and_finishes_league(session):
+    league, last = _league_with_last_round_voting(session)
+    slack = FakeSlack()
+
+    _scheduler(session, slack)._end_round(last.id)
+
+    assert [p["text"] for p in slack.posts] == [
+        "Round results",
+        "Test League is over!",
+    ]
+    session.expire_all()
+    assert session.get(League, league.id).status == "finished"
+
+
+def test_ending_an_earlier_round_does_not_finish_league(session):
+    league = make_league(session, rounds=2)
+    r1 = rounds_of(league)[0]
+    r1.status = "voting"
+    session.commit()
+    slack = FakeSlack()
+
+    _scheduler(session, slack)._end_round(r1.id)
+
+    assert [p["text"] for p in slack.posts] == ["Round results"]
+    session.expire_all()
+    assert session.get(League, league.id).status == "active"
+
+
+def test_finale_after_skipping_the_last_round(session):
+    league, last = _league_with_last_round_voting(session)
+    last.status = "skipped"
+    session.commit()
+    slack = FakeSlack()
+    scheduler = _scheduler(session, slack)
+
+    scheduler.post_finale(league.id)
+    scheduler.post_finale(league.id)
+
+    assert [p["text"] for p in slack.posts] == ["Test League is over!"]
+    session.expire_all()
+    assert session.get(League, league.id).status == "finished"
+
+
+def test_league_finishes_even_if_finale_post_fails(session):
+    league, last = _league_with_last_round_voting(session)
+    slack = FailingFinaleSlack()
+
+    _scheduler(session, slack)._end_round(last.id)
+
+    assert [p["text"] for p in slack.posts] == ["Round results"]
+    session.expire_all()
+    assert session.get(League, league.id).status == "finished"
+    assert session.get(Round, last.id).status == "closed"

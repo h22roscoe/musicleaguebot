@@ -261,3 +261,25 @@ def test_submitting_votes_saves_comments(session, clock):
         subs["U3"].id: "Fun pick",
     }
     assert league_service.get_user_votes(session, r1.id, "U1") == {subs["U2"].id: 3}
+
+
+def test_skipping_the_last_round_asks_for_the_finale(session):
+    league = make_league(session, rounds=1)
+    rounds_of(league)[0].status = "submission"
+    session.commit()
+    events = []
+
+    app = StubApp()
+    session_factory = sessionmaker(bind=session.get_bind(), future=True)
+    scheduler = SimpleNamespace(
+        reset_jobs=lambda: events.append("reset"),
+        post_finale=lambda league_id: events.append(("finale", league_id)),
+    )
+    view_handlers.register(app, session_factory, scheduler)
+    app.views["league_admin"](
+        ack=lambda **kw: events.append("ack"),
+        body=_admin_body(league.id, "skip_round"),
+        client=RecordingClient(events),
+    )
+
+    assert events[:3] == ["ack", "reset", ("finale", league.id)]
