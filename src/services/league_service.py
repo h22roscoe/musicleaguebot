@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select
@@ -203,6 +204,8 @@ def create_submission(
     round_item = get_round(session, round_id)
     if not round_item:
         raise ValueError("Round not found.")
+    if round_item.league.status == "paused":
+        raise ValueError("League is paused.")
     now = _now()
     submission_end_at = _ensure_aware(round_item.submission_end_at)
     submission_start_at = _ensure_aware(round_item.submission_start_at)
@@ -231,16 +234,25 @@ def create_submission(
     return submission
 
 
+def list_submissions_for_voting(session, round_id: str) -> list[Submission]:
+    """Return a round's submissions in a stable shuffled order.
+
+    Database order is submission order, which would hint at who submitted what.
+    Sorting by id and shuffling with the round id as the seed gives an order that
+    is unrelated to submission time but identical on every call, so the voting
+    post and every vote modal list the songs the same way.
+    """
+    submissions = sorted(list_round_submissions(session, round_id), key=lambda s: s.id)
+    random.Random(round_id).shuffle(submissions)
+    return submissions
+
+
 def list_votable_submissions(session, round_id: str, voter_user_id: str):
-    return (
-        session.execute(
-            select(Submission).where(
-                Submission.round_id == round_id, Submission.user_id != voter_user_id
-            )
-        )
-        .scalars()
-        .all()
-    )
+    return [
+        submission
+        for submission in list_submissions_for_voting(session, round_id)
+        if submission.user_id != voter_user_id
+    ]
 
 
 def record_votes(
@@ -254,6 +266,8 @@ def record_votes(
     round_item = get_round(session, round_id)
     if not round_item:
         raise ValueError("Round not found.")
+    if round_item.league.status == "paused":
+        raise ValueError("League is paused.")
     now = _now()
     voting_end_at = _ensure_aware(round_item.voting_end_at)
     voting_start_at = _ensure_aware(round_item.voting_start_at)
@@ -336,11 +350,11 @@ def compute_leaderboard(session, league_id: str):
             Submission.user_id,
             func.coalesce(func.sum(Vote.points), 0).label("points"),
         )
-        .join(Vote, Vote.submission_id == Submission.id)
         .join(Round, Round.id == Submission.round_id)
+        .join(Vote, Vote.submission_id == Submission.id, isouter=True)
         .where(Round.league_id == league_id)
         .group_by(Submission.user_id)
-        .order_by(func.coalesce(func.sum(Vote.points), 0).desc())
+        .order_by(func.coalesce(func.sum(Vote.points), 0).desc(), Submission.user_id)
     ).all()
 
     return [{"user_id": row.user_id, "points": int(row.points)} for row in rows]
@@ -443,7 +457,7 @@ def resume_league(session, league: League):
     if league.status != "paused":
         raise ValueError("League is not paused.")
     if league.paused_at:
-        delta = _now() - league.paused_at
+        delta = _now() - _ensure_aware(league.paused_at)
         shift_future_rounds(session, league.id, 1, delta)
     league.status = "active"
     league.paused_at = None
@@ -494,7 +508,16 @@ def skip_round(session, league: League, round_item: Round):
     if not next_round:
         return
 
-    start_time = _now() if was_active else round_item.submission_start_at
+    start_time = _now() if was_active else _ensure_aware(round_item.submission_start_at)
+    if (
+        league.submission_duration_minutes is None
+        or league.voting_duration_minutes is None
+    ):
+        # Explicit-deadline league: keep each round's own durations and the gaps
+        # between rounds, and pull the remaining rounds forward as a block.
+        delta = start_time - _ensure_aware(next_round.submission_start_at)
+        shift_future_rounds(session, league.id, next_round.number, delta)
+        return
     reschedule_from_round(session, league, next_round.number, start_time)
 
 

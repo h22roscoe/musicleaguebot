@@ -18,7 +18,7 @@ from .league_service import (
     compute_leaderboard,
     compute_round_scores,
     list_pending_voters,
-    list_round_submissions,
+    list_submissions_for_voting,
 )
 
 REMINDER_OFFSETS = [timedelta(hours=24), timedelta(hours=1)]
@@ -174,7 +174,7 @@ class LeagueScheduler:
                 return
             if _ensure_aware(round_item.voting_start_at) > datetime.now(UTC):
                 return
-            submissions = list_round_submissions(session, round_id)
+            submissions = list_submissions_for_voting(session, round_id)
             blocks = build_voting_post_blocks(round_item, submissions)
             result = self.slack_client.chat_postMessage(
                 channel=league.channel_id, text="Voting is open", blocks=blocks

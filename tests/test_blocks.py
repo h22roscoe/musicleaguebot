@@ -57,8 +57,47 @@ def test_results_show_medals_points_and_leaderboard():
     leaderboard = [{"user_id": "U1", "points": 12}]
     text = _text(blocks.build_results_blocks(ROUND, scores, leaderboard))
     assert ":first_place_medal: *A* by *X* — 5 pts — <@U1>" in text
-    assert "4. *D*" in text
+    assert ":second_place_medal: *B*" in text
     assert "1. <@U1> — 12 pts" in text
+
+
+def test_results_use_competition_ranking_for_ties():
+    scores = [
+        {"title": "A", "artist": "X", "points": 5, "user_id": "U1"},
+        {"title": "B", "artist": "Y", "points": 5, "user_id": "U2"},
+        {"title": "C", "artist": "Z", "points": 2, "user_id": "U3"},
+        {"title": "D", "artist": "W", "points": 1, "user_id": "U4"},
+        {"title": "E", "artist": "V", "points": 1, "user_id": "U5"},
+    ]
+    leaderboard = [
+        {"user_id": "U1", "points": 9},
+        {"user_id": "U2", "points": 9},
+        {"user_id": "U3", "points": 4},
+        {"user_id": "U4", "points": 0},
+    ]
+    text = _text(blocks.build_results_blocks(ROUND, scores, leaderboard))
+    assert ":first_place_medal: *A*" in text
+    assert ":first_place_medal: *B*" in text
+    assert ":third_place_medal: *C*" in text
+    assert "4. *D*" in text
+    assert "4. *E*" in text
+    assert ":second_place_medal:" not in text
+    assert "1. <@U1> — 9 pts" in text
+    assert "1. <@U2> — 9 pts" in text
+    assert "3. <@U3> — 4 pts" in text
+    assert "4. <@U4> — 0 pts" in text
+
+
+def test_results_give_equal_medals_to_ties_in_top_three():
+    scores = [
+        {"title": "A", "artist": "X", "points": 5, "user_id": "U1"},
+        {"title": "B", "artist": "Y", "points": 2, "user_id": "U2"},
+        {"title": "C", "artist": "Z", "points": 0, "user_id": "U3"},
+        {"title": "D", "artist": "W", "points": 0, "user_id": "U4"},
+    ]
+    text = _text(blocks.build_results_blocks(ROUND, scores, []))
+    assert ":third_place_medal: *C*" in text
+    assert ":third_place_medal: *D*" in text
 
 
 def test_announcement_includes_gif_only_when_given():
