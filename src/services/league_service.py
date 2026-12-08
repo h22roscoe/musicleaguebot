@@ -32,14 +32,6 @@ def _next_business_time(dt: datetime) -> datetime:
     return dt + timedelta(days=days_to_monday)
 
 
-def _add_minutes(start: datetime, minutes: int) -> datetime:
-    """Add minutes using simple timedelta, bumping any weekend landing to Monday."""
-    if minutes < 0:
-        raise ValueError("Minutes must be non-negative.")
-    dt = _ensure_aware(start) + timedelta(minutes=minutes)
-    return _next_business_time(dt)
-
-
 def parse_start_at(raw_value: str | None) -> datetime:
     if not raw_value:
         return _now()
@@ -368,15 +360,37 @@ def get_active_round(session, league: League) -> Round | None:
     return None
 
 
-def _shift_round_times(round_item: Round, delta: timedelta):
-    round_item.submission_start_at += delta
-    round_item.submission_end_at += delta
-    round_item.voting_start_at += delta
-    round_item.voting_end_at += delta
+# Each round's deadlines in order. voting_start_at always equals
+# submission_end_at, so it follows it rather than being moved on its own.
+_ROUND_TIMES = ("submission_start_at", "submission_end_at", "voting_end_at")
+
+# The times still ahead of a round in each status; earlier ones have passed.
+_UPCOMING_TIMES = {
+    "scheduled": _ROUND_TIMES,
+    "submission": ("submission_end_at", "voting_end_at"),
+    "voting": ("voting_end_at",),
+}
 
 
-def shift_future_rounds(session, league_id: str, start_number: int, delta: timedelta):
-    rounds = (
+def _shift_times(times: list[tuple[Round, str]], delta: timedelta):
+    """Move each (round, attribute) time by delta, in order, avoiding weekends.
+
+    A time that lands on Saturday or Sunday rolls to Monday at the same time of
+    day, and every later time moves by the same extra amount. That keeps each
+    phase's length and the gaps between rounds, so times never overlap.
+    """
+    extra = timedelta(0)
+    for round_item, attr in times:
+        moved = _ensure_aware(getattr(round_item, attr)) + delta + extra
+        landed = _next_business_time(moved)
+        extra += landed - moved
+        setattr(round_item, attr, landed)
+        if attr == "submission_end_at":
+            round_item.voting_start_at = landed
+
+
+def _remaining_rounds(session, league_id: str, start_number: int) -> list[Round]:
+    return (
         session.execute(
             select(Round)
             .where(Round.league_id == league_id, Round.number >= start_number)
@@ -386,8 +400,24 @@ def shift_future_rounds(session, league_id: str, start_number: int, delta: timed
         .scalars()
         .all()
     )
-    for round_item in rounds:
-        _shift_round_times(round_item, delta)
+
+
+def shift_future_rounds(session, league_id: str, start_number: int, delta: timedelta):
+    """Shift the remaining rounds by delta. Times that have already passed in
+    a running round move by delta as before; upcoming ones avoid weekends."""
+    upcoming = []
+    for round_item in _remaining_rounds(session, league_id, start_number):
+        upcoming_attrs = _UPCOMING_TIMES.get(round_item.status, _ROUND_TIMES)
+        for attr in _ROUND_TIMES:
+            if attr in upcoming_attrs:
+                upcoming.append((round_item, attr))
+            else:
+                setattr(
+                    round_item, attr, _ensure_aware(getattr(round_item, attr)) + delta
+                )
+        if "submission_end_at" not in upcoming_attrs:
+            round_item.voting_start_at = round_item.submission_end_at
+    _shift_times(upcoming, delta)
 
 
 def pause_league(league: League):
@@ -407,30 +437,33 @@ def resume_league(session, league: League):
     league.paused_at = None
 
 
+def _extend(session, league: League, round_item: Round, minutes: int, attrs):
+    if minutes < 0:
+        raise ValueError("Minutes must be non-negative.")
+    later = [
+        (later_round, attr)
+        for later_round in _remaining_rounds(session, league.id, round_item.number + 1)
+        for attr in _ROUND_TIMES
+    ]
+    _shift_times(
+        [(round_item, attr) for attr in attrs] + later, timedelta(minutes=minutes)
+    )
+
+
 def extend_submission_deadline(
     session, league: League, round_item: Round, minutes: int
 ):
     if round_item.status != "submission":
         raise ValueError("Submission is not currently active.")
-    old_submission_end = _ensure_aware(round_item.submission_end_at)
-    old_voting_start = _ensure_aware(round_item.voting_start_at)
-    old_voting_end = _ensure_aware(round_item.voting_end_at)
-
-    round_item.submission_end_at = _add_minutes(old_submission_end, minutes)
-    round_item.voting_start_at = _add_minutes(old_voting_start, minutes)
-    round_item.voting_end_at = _add_minutes(old_voting_end, minutes)
-
-    delta = round_item.voting_end_at - old_voting_end
-    shift_future_rounds(session, league.id, round_item.number + 1, delta)
+    _extend(
+        session, league, round_item, minutes, ("submission_end_at", "voting_end_at")
+    )
 
 
 def extend_voting_deadline(session, league: League, round_item: Round, minutes: int):
     if round_item.status != "voting":
         raise ValueError("Voting is not currently active.")
-    old_voting_end = _ensure_aware(round_item.voting_end_at)
-    round_item.voting_end_at = _add_minutes(old_voting_end, minutes)
-    delta = round_item.voting_end_at - old_voting_end
-    shift_future_rounds(session, league.id, round_item.number + 1, delta)
+    _extend(session, league, round_item, minutes, ("voting_end_at",))
 
 
 def skip_round(session, league: League, round_item: Round):

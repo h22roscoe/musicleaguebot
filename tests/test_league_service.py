@@ -364,6 +364,70 @@ def test_pause_and_resume_shifts_remaining_rounds_by_pause_length(session, clock
     assert aware(r2.submission_start_at) == r2_start + timedelta(hours=5)
 
 
+def test_resume_rolls_weekend_deadlines_to_monday_and_keeps_later_gaps(session, clock):
+    # Round 2 runs Thu 09:05 -> Sat 09:05 -> Sun 09:05.
+    league = make_league(session, rounds=3)
+    _, r2, r3 = rounds_of(league)
+    r2_start, r3_before = aware(r2.submission_start_at), _times(r3)
+
+    ls.pause_league(league)
+    session.commit()
+    clock.advance(timedelta(hours=5))
+    ls.resume_league(session, league)
+
+    five_hours, weekend = timedelta(hours=5), timedelta(days=2)
+    assert aware(r2.submission_start_at) == r2_start + five_hours
+    # Sat 14:05 lands on a weekend: Mon 14:05 at the same time of day.
+    assert aware(r2.submission_end_at) == datetime(2026, 3, 9, 14, 5, tzinfo=UTC)
+    assert aware(r2.voting_start_at) == aware(r2.submission_end_at)
+    # Voting keeps its one-day length, so it closes Tue 14:05.
+    assert aware(r2.voting_end_at) == datetime(2026, 3, 10, 14, 5, tzinfo=UTC)
+    # Round 3 keeps its gap after round 2 and lands on weekdays.
+    assert _times(r3) == tuple(t + five_hours + weekend for t in r3_before)
+    for round_item in (r2, r3):
+        assert all(t.weekday() < 5 for t in _times(round_item))
+
+
+def test_extension_onto_weekend_keeps_voting_length(session):
+    wednesday = datetime(2026, 3, 4, 9, 0, tzinfo=UTC)
+    # Submissions close Fri 09:00, voting closes Sat 09:00.
+    league = make_league(session, rounds=1, start=wednesday)
+    r1 = rounds_of(league)[0]
+    r1.status = "submission"
+
+    ls.extend_submission_deadline(session, league, r1, minutes=24 * 60)
+
+    assert aware(r1.submission_end_at) == datetime(2026, 3, 9, 9, tzinfo=UTC)
+    assert aware(r1.voting_start_at) == aware(r1.submission_end_at)
+    assert aware(r1.voting_end_at) == datetime(2026, 3, 10, 9, tzinfo=UTC)
+
+
+def test_resume_does_not_move_times_that_have_passed_off_weekends(session, clock):
+    saturday = datetime(2026, 3, 7, 9, 0, tzinfo=UTC)
+    clock.set(saturday)
+    league = make_league(session, rounds=1, start=saturday)
+    r1 = rounds_of(league)[0]
+    r1.status = "submission"
+    session.commit()
+
+    ls.pause_league(league)
+    session.commit()
+    clock.advance(timedelta(hours=5))
+    ls.resume_league(session, league)
+
+    # The round already opened on Saturday, so its start just moves by 5h.
+    assert aware(r1.submission_start_at) == saturday + timedelta(hours=5)
+    assert aware(r1.submission_end_at) == datetime(2026, 3, 9, 14, tzinfo=UTC)
+
+
+def test_extension_rejects_negative_minutes(session):
+    league = make_league(session, rounds=1)
+    r1 = rounds_of(league)[0]
+    r1.status = "voting"
+    with pytest.raises(ValueError):
+        ls.extend_voting_deadline(session, league, r1, minutes=-5)
+
+
 def _times(round_item):
     return (
         aware(round_item.submission_start_at),
