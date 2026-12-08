@@ -89,14 +89,16 @@ class LeagueScheduler:
                     .join(League)
                     .where(League.status == "active")
                     .where(~Round.status.in_({"closed", "skipped"}))
+                    .order_by(Round.league_id, Round.number)
                 )
                 .scalars()
                 .all()
             )
+            # Include rounds whose deadlines passed while the bot was down:
+            # schedule_round runs overdue steps straight away, so a round
+            # whose voting closed during a restart still gets its results.
             for round_item in rounds:
-                voting_end_at = _ensure_aware(round_item.voting_end_at)
-                if voting_end_at > datetime.now(UTC):
-                    self.schedule_round(round_item)
+                self.schedule_round(round_item)
 
     def reset_jobs(self):
         self.scheduler.remove_all_jobs()
