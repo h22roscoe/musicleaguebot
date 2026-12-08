@@ -405,6 +405,84 @@ def compute_leaderboard(session, league_id: str):
     return [{"user_id": row.user_id, "points": int(row.points)} for row in rows]
 
 
+def league_is_complete(session, league_id: str) -> bool:
+    """True once every round is closed or skipped."""
+    remaining = session.execute(
+        select(func.count())
+        .select_from(Round)
+        .where(Round.league_id == league_id)
+        .where(~Round.status.in_({"closed", "skipped"}))
+    ).scalar_one()
+    return remaining == 0
+
+
+def finish_league(league: League):
+    if league.status == "finished":
+        raise ValueError("League has already finished.")
+    league.status = "finished"
+
+
+def compute_league_stats(session, league_id: str) -> dict:
+    """Highlights for the finale, from the league's closed rounds."""
+    closed_rounds = (
+        session.execute(
+            select(Round)
+            .where(Round.league_id == league_id, Round.status == "closed")
+            .order_by(Round.number)
+        )
+        .scalars()
+        .all()
+    )
+    songs = 0
+    players = set()
+    top_song = None
+    round_wins: dict[str, int] = {}
+    for round_item in closed_rounds:
+        scores = compute_round_scores(session, round_item.id)
+        songs += len(scores)
+        players.update(row["user_id"] for row in scores)
+        best = max((row["points"] for row in scores), default=0)
+        if best <= 0:
+            continue
+        for row in scores:
+            if row["points"] == best:
+                round_wins[row["user_id"]] = round_wins.get(row["user_id"], 0) + 1
+            if top_song is None or row["points"] > top_song["points"]:
+                top_song = {**row, "round_number": round_item.number}
+
+    most_wins = max(round_wins.values(), default=0)
+    most_discussed = None
+    comment_counts = session.execute(
+        select(VoteComment.submission_id, func.count().label("comments"))
+        .join(Round, Round.id == VoteComment.round_id)
+        .where(Round.league_id == league_id, Round.status == "closed")
+        .group_by(VoteComment.submission_id)
+        .order_by(func.count().desc(), VoteComment.submission_id)
+    ).first()
+    if comment_counts:
+        submission = session.get(Submission, comment_counts.submission_id)
+        most_discussed = {
+            "title": submission.title or "Unknown title",
+            "artist": submission.artist or "Unknown artist",
+            "user_id": submission.user_id,
+            "comments": int(comment_counts.comments),
+        }
+
+    return {
+        "rounds_played": len(closed_rounds),
+        "songs": songs,
+        "players": len(players),
+        "top_song": top_song,
+        "most_round_wins": {
+            "wins": most_wins,
+            "user_ids": sorted(u for u, w in round_wins.items() if w == most_wins),
+        }
+        if most_wins
+        else None,
+        "most_discussed": most_discussed,
+    }
+
+
 def get_league_for_channel(session, channel_id: str) -> League | None:
     return (
         session.execute(
@@ -494,6 +572,8 @@ def shift_future_rounds(session, league_id: str, start_number: int, delta: timed
 
 
 def pause_league(league: League):
+    if league.status == "finished":
+        raise ValueError("League has finished.")
     if league.status == "paused":
         raise ValueError("League is already paused.")
     league.status = "paused"
