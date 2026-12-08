@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 
 from slack_bolt import App
@@ -170,6 +171,12 @@ def register(app: App, session_factory, scheduler):
                 return
 
         ack(response_action="clear")
+        # Kickoff goes first: schedule_league announces round 1 straight away
+        # if it has already started.
+        try:
+            scheduler.post_kickoff(league_id)
+        except Exception:
+            logging.getLogger(__name__).exception("Kickoff post failed")
         scheduler.schedule_league(league_id)
         client.chat_postEphemeral(
             channel=metadata["channel_id"],
