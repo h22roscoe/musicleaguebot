@@ -40,26 +40,6 @@ def _add_minutes(start: datetime, minutes: int) -> datetime:
     return _next_business_time(dt)
 
 
-def _add_weekday_minutes(start: datetime, minutes: int) -> datetime:
-    """Legacy function used only by reschedule_from_round for duration-based leagues."""
-    if minutes < 0:
-        raise ValueError("Minutes must be non-negative.")
-    dt = _next_business_time(start)
-    remaining = minutes
-
-    while remaining > 0:
-        dt = _next_business_time(dt)
-        next_midnight = (dt + timedelta(days=1)).replace(
-            hour=0, minute=0, second=0, microsecond=0
-        )
-        minutes_until_midnight = int((next_midnight - dt).total_seconds() // 60)
-        step = min(remaining, minutes_until_midnight)
-        dt += timedelta(minutes=step)
-        remaining -= step
-
-    return _next_business_time(dt)
-
-
 def parse_start_at(raw_value: str | None) -> datetime:
     if not raw_value:
         return _now()
@@ -410,42 +390,6 @@ def shift_future_rounds(session, league_id: str, start_number: int, delta: timed
         _shift_round_times(round_item, delta)
 
 
-def reschedule_from_round(
-    session, league: League, start_number: int, start_time: datetime
-):
-    if (
-        league.submission_duration_minutes is None
-        or league.voting_duration_minutes is None
-    ):
-        raise ValueError(
-            "Cannot reschedule: this league was created with explicit deadlines. "
-            "Adjust round times manually via the admin panel."
-        )
-    rounds = (
-        session.execute(
-            select(Round)
-            .where(Round.league_id == league.id, Round.number >= start_number)
-            .where(~Round.status.in_({"closed", "skipped"}))
-            .order_by(Round.number)
-        )
-        .scalars()
-        .all()
-    )
-    current_start = _next_business_time(start_time)
-    for round_item in rounds:
-        submission_end = _add_weekday_minutes(
-            current_start, league.submission_duration_minutes
-        )
-        voting_start = submission_end
-        voting_end = _add_weekday_minutes(voting_start, league.voting_duration_minutes)
-        round_item.submission_start_at = current_start
-        round_item.submission_end_at = submission_end
-        round_item.voting_start_at = voting_start
-        round_item.voting_end_at = voting_end
-        round_item.status = "scheduled"
-        current_start = _add_weekday_minutes(voting_end, ROUND_GAP_MINUTES)
-
-
 def pause_league(league: League):
     if league.status == "paused":
         raise ValueError("League is already paused.")
@@ -490,35 +434,11 @@ def extend_voting_deadline(session, league: League, round_item: Round, minutes: 
 
 
 def skip_round(session, league: League, round_item: Round):
+    """Drop a round. Later rounds keep their original dates, so the next round
+    is announced when it was always going to be."""
     if round_item.status in {"closed", "skipped"}:
         raise ValueError("Round is already closed.")
-    was_active = round_item.status in {"submission", "voting"}
     round_item.status = "skipped"
-
-    next_round = (
-        session.execute(
-            select(Round)
-            .where(Round.league_id == league.id, Round.number > round_item.number)
-            .where(~Round.status.in_({"closed", "skipped"}))
-            .order_by(Round.number)
-        )
-        .scalars()
-        .first()
-    )
-    if not next_round:
-        return
-
-    start_time = _now() if was_active else _ensure_aware(round_item.submission_start_at)
-    if (
-        league.submission_duration_minutes is None
-        or league.voting_duration_minutes is None
-    ):
-        # Explicit-deadline league: keep each round's own durations and the gaps
-        # between rounds, and pull the remaining rounds forward as a block.
-        delta = start_time - _ensure_aware(next_round.submission_start_at)
-        shift_future_rounds(session, league.id, next_round.number, delta)
-        return
-    reschedule_from_round(session, league, next_round.number, start_time)
 
 
 def update_round_prompt(round_item: Round, prompt: str):

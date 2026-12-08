@@ -373,55 +373,45 @@ def _times(round_item):
     )
 
 
-def test_skipping_active_round_starts_next_round_now(session, clock):
+def test_skipping_active_round_leaves_later_rounds_on_schedule(session, clock):
     league = make_league(session, rounds=3)
     r1, r2, r3 = rounds_of(league)
     r1.status = "submission"
     session.commit()
-    r2_before, r3_before = _times(r2), _times(r3)
+    r1_before, r2_before, r3_before = _times(r1), _times(r2), _times(r3)
     clock.advance(timedelta(hours=3))
 
     ls.skip_round(session, league, r1)
     session.commit()
 
-    delta = clock.now - r2_before[0]
     assert r1.status == "skipped"
-    assert aware(r2.submission_start_at) == clock.now
-    assert _times(r2) == tuple(t + delta for t in r2_before)
-    assert _times(r3) == tuple(t + delta for t in r3_before)
+    assert (_times(r1), _times(r2), _times(r3)) == (r1_before, r2_before, r3_before)
     assert r2.status == r3.status == "scheduled"
 
 
-def test_skipping_scheduled_round_pulls_next_round_into_its_slot(session, clock):
+def test_skipping_scheduled_round_leaves_a_gap(session, clock):
     league = make_league(session, rounds=3)
     r1, r2, r3 = rounds_of(league)
     r1.status = "closed"
     session.commit()
-    r2_before, r3_before = _times(r2), _times(r3)
+    r3_before = _times(r3)
 
     ls.skip_round(session, league, r2)
     session.commit()
 
-    delta = r2_before[0] - r3_before[0]
     assert r2.status == "skipped"
-    assert _times(r2) == r2_before
-    assert aware(r3.submission_start_at) == r2_before[0]
-    assert _times(r3) == tuple(t + delta for t in r3_before)
+    assert _times(r3) == r3_before
+    assert ls.get_active_round(session, league).id == r3.id
 
 
-def test_skipping_last_round_leaves_nothing_to_reschedule(session, clock):
+def test_skipping_closed_round_is_rejected(session, clock):
     league = make_league(session, rounds=2)
-    r1, r2 = rounds_of(league)
+    r1, _ = rounds_of(league)
     r1.status = "closed"
-    r2.status = "voting"
-    session.commit()
-    r1_before = _times(r1)
-
-    ls.skip_round(session, league, r2)
     session.commit()
 
-    assert r2.status == "skipped"
-    assert _times(r1) == r1_before
+    with pytest.raises(ValueError):
+        ls.skip_round(session, league, r1)
 
 
 def test_active_round_prefers_running_over_scheduled(session):
