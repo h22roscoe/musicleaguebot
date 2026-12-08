@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from slack_bolt import App
 
@@ -9,11 +9,13 @@ from ..db import session_scope
 from ..models import League, Round
 from ..services.giphy import fetch_gif_url
 from ..services.league_service import (
+    ROUND_GAP_MINUTES,
     create_league,
     create_submission,
     extend_submission_deadline,
     extend_voting_deadline,
     get_active_round,
+    is_weekend,
     pause_league,
     record_votes,
     resume_league,
@@ -21,6 +23,8 @@ from ..services.league_service import (
     update_round_prompt,
 )
 from ..views.blocks import build_round_announcement_blocks, build_round_prompts_modal
+
+WEEKEND_ERROR = "Pick a weekday: rounds don't start or end at weekends."
 
 
 def _get_view_value(values, block_id: str) -> str | None:
@@ -80,6 +84,12 @@ def register(app: App, session_factory, scheduler):
         round_data = []
 
         round1_start_at = _parse_epoch(_get_view_value(values, "start_at_1"))
+        if is_weekend(round1_start_at or datetime.now(UTC)):
+            errors["start_at_1"] = (
+                WEEKEND_ERROR
+                if round1_start_at
+                else "It's the weekend, so pick a weekday start time."
+            )
 
         for idx in range(1, rounds_count + 1):
             prompt = _get_view_value(values, f"prompt_{idx}") or f"Round {idx}"
@@ -92,6 +102,22 @@ def register(app: App, session_factory, scheduler):
                 errors[f"vote_end_at_{idx}"] = "Required."
             if sub_end and vote_end and vote_end <= sub_end:
                 errors[f"vote_end_at_{idx}"] = "Must be after submission deadline."
+            for block_id, when in (
+                (f"sub_end_at_{idx}", sub_end),
+                (f"vote_end_at_{idx}", vote_end),
+            ):
+                if when and is_weekend(when) and block_id not in errors:
+                    errors[block_id] = WEEKEND_ERROR
+            # Later rounds open ROUND_GAP_MINUTES after this one's voting closes.
+            if (
+                idx < rounds_count
+                and vote_end
+                and f"vote_end_at_{idx}" not in errors
+                and is_weekend(vote_end + timedelta(minutes=ROUND_GAP_MINUTES))
+            ):
+                errors[f"vote_end_at_{idx}"] = (
+                    "The next round would open on a weekend. Pick an earlier time."
+                )
 
             round_data.append(
                 {
