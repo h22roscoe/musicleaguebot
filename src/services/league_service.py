@@ -20,13 +20,13 @@ def _ensure_aware(dt: datetime) -> datetime:
     return dt.astimezone(UTC)
 
 
-def _is_weekend(dt: datetime) -> bool:
+def is_weekend(dt: datetime) -> bool:
     return dt.weekday() >= 5
 
 
 def _next_business_time(dt: datetime) -> datetime:
     dt = _ensure_aware(dt)
-    if not _is_weekend(dt):
+    if not is_weekend(dt):
         return dt
     days_to_monday = 7 - dt.weekday()
     return dt + timedelta(days=days_to_monday)

@@ -26,7 +26,7 @@ What the admin actions do to the schedule:
 - **Pause and resume** push the remaining rounds back by however long the league was paused.
 - **Extend** pushes the current deadline, and every round after it, back by the extra time.
 
-When pausing or extending moves a deadline onto a Saturday or Sunday, it rolls to Monday at the same time of day. Everything after it moves by the same amount, so each phase keeps its length and rounds keep their gaps.
+Leagues are weekday-only. When you create one, a start time or deadline on a Saturday or Sunday (UTC) is rejected, as is a voting deadline that would make the next round open on a weekend. When pausing or extending moves a deadline onto a Saturday or Sunday, it rolls to Monday at the same time of day. Everything after it moves by the same amount, so each phase keeps its length and rounds keep their gaps.
 
 ## Setting up the Slack app
 
