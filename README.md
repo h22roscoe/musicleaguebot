@@ -20,7 +20,13 @@ Along the way the bot posts reminders 24 hours and 1 hour before each deadline, 
 | `/league_create` | anyone | Create and schedule a new league in the current channel |
 | `/league_admin` | the league's creator | Pause or resume the league, extend the current submission or voting deadline, skip the current round, or change its prompt |
 
-Extensions that would end on a weekend roll over to Monday.
+What the admin actions do to the schedule:
+
+- **Skip** drops the current round. Every other round keeps its dates, so the next round still opens when it was always going to.
+- **Pause and resume** push the remaining rounds back by however long the league was paused.
+- **Extend** pushes the current deadline, and every round after it, back by the extra time.
+
+When pausing or extending moves a deadline onto a Saturday or Sunday, it rolls to Monday at the same time of day. Everything after it moves by the same amount, so each phase keeps its length and rounds keep their gaps.
 
 ## Setting up the Slack app
 
