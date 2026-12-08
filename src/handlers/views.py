@@ -94,7 +94,11 @@ def register(app: App, session_factory, scheduler):
                 errors[f"vote_end_at_{idx}"] = "Must be after submission deadline."
 
             round_data.append(
-                {"prompt": prompt, "submission_end_at": sub_end, "voting_end_at": vote_end}
+                {
+                    "prompt": prompt,
+                    "submission_end_at": sub_end,
+                    "voting_end_at": vote_end,
+                }
             )
 
         if errors:

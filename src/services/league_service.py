@@ -399,7 +399,10 @@ def shift_future_rounds(session, league_id: str, start_number: int, delta: timed
 def reschedule_from_round(
     session, league: League, start_number: int, start_time: datetime
 ):
-    if league.submission_duration_minutes is None or league.voting_duration_minutes is None:
+    if (
+        league.submission_duration_minutes is None
+        or league.voting_duration_minutes is None
+    ):
         raise ValueError(
             "Cannot reschedule: this league was created with explicit deadlines. "
             "Adjust round times manually via the admin panel."
