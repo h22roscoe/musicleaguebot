@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from sqlalchemy.orm import sessionmaker
 
 from src.handlers import views as view_handlers
+from src.views import blocks
 
 from .conftest import make_league, rounds_of
 
@@ -91,3 +92,57 @@ def test_update_prompt_acks_before_fetching_gif(session, monkeypatch):
     rendered = json.dumps(update["blocks"])
     assert "Songs about trains" in rendered
     assert "https://gif.example/new.gif" in rendered
+
+
+def _config_body(*, description=None, checked=True):
+    values = {
+        "league_name": {"value": {"value": "Office League"}},
+        "rounds_count": {"value": {"value": "2"}},
+        "votes_per_player": {"value": {"value": "3"}},
+        "league_description": {"value": {"value": description}},
+        "kickoff_options": {
+            "value": {
+                "selected_options": (
+                    [blocks.PROMPTS_UP_FRONT_OPTION] if checked else []
+                )
+            }
+        },
+    }
+    return {
+        "view": {
+            "state": {"values": values},
+            "private_metadata": json.dumps(
+                {"channel_id": "C123", "creator_user_id": "U_CREATOR"}
+            ),
+        }
+    }
+
+
+def _run_config_step(session, body):
+    app = StubApp()
+    session_factory = sessionmaker(bind=session.get_bind(), future=True)
+    view_handlers.register(app, session_factory, SimpleNamespace())
+    acks = []
+    app.views["league_create"](ack=lambda **kw: acks.append(kw), body=body)
+    assert acks[0]["response_action"] == "push"
+    return json.loads(acks[0]["view"]["private_metadata"])
+
+
+def test_config_modal_defaults_to_announcing_prompts_up_front():
+    modal = blocks.build_league_config_modal({})
+    kickoff = next(b for b in modal["blocks"] if b["block_id"] == "kickoff_options")
+    assert kickoff["element"]["initial_options"] == [blocks.PROMPTS_UP_FRONT_OPTION]
+
+
+def test_config_step_carries_description_and_kickoff_setting(session):
+    metadata = _run_config_step(
+        session, _config_body(description="  Songs from films \n", checked=True)
+    )
+    assert metadata["league_description"] == "Songs from films"
+    assert metadata["announce_prompts_up_front"] is True
+
+
+def test_config_step_unchecked_box_turns_off_prompts_up_front(session):
+    metadata = _run_config_step(session, _config_body(checked=False))
+    assert metadata["league_description"] is None
+    assert metadata["announce_prompts_up_front"] is False

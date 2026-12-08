@@ -11,6 +11,16 @@ def _slack_date(dt: datetime, fmt: str = "{date} {time}"):
     return f"<!date^{ts}^{fmt}|{dt.isoformat()}>"
 
 
+PROMPTS_UP_FRONT_OPTION = {
+    "text": {"type": "plain_text", "text": "Announce all prompts up front"},
+    "description": {
+        "type": "plain_text",
+        "text": "List every round's prompt in the kickoff post",
+    },
+    "value": "announce_prompts_up_front",
+}
+
+
 def build_league_config_modal(private_metadata: dict | None = None):
     view = {
         "type": "modal",
@@ -24,6 +34,22 @@ def build_league_config_modal(private_metadata: dict | None = None):
                 "block_id": "league_name",
                 "label": {"type": "plain_text", "text": "League name"},
                 "element": {"type": "plain_text_input", "action_id": "value"},
+            },
+            {
+                "type": "input",
+                "block_id": "league_description",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "Theme or description"},
+                "hint": {
+                    "type": "plain_text",
+                    "text": "Shown in the kickoff post.",
+                },
+                "element": {
+                    "type": "plain_text_input",
+                    "action_id": "value",
+                    "multiline": True,
+                    "max_length": 1000,
+                },
             },
             {
                 "type": "input",
@@ -43,6 +69,18 @@ def build_league_config_modal(private_metadata: dict | None = None):
                     "type": "plain_text_input",
                     "action_id": "value",
                     "initial_value": "3",
+                },
+            },
+            {
+                "type": "input",
+                "block_id": "kickoff_options",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "Kickoff"},
+                "element": {
+                    "type": "checkboxes",
+                    "action_id": "value",
+                    "options": [PROMPTS_UP_FRONT_OPTION],
+                    "initial_options": [PROMPTS_UP_FRONT_OPTION],
                 },
             },
         ],

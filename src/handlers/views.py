@@ -40,6 +40,14 @@ def _get_view_value(values, block_id: str) -> str | None:
     return None
 
 
+def _get_checked_values(values, block_id: str) -> set[str]:
+    block = values.get(block_id, {})
+    for action_item in block.values():
+        if isinstance(action_item, dict) and "selected_options" in action_item:
+            return {opt["value"] for opt in action_item["selected_options"] or []}
+    return set()
+
+
 def _parse_epoch(val) -> datetime | None:
     if val is None:
         return None
@@ -67,6 +75,12 @@ def register(app: App, session_factory, scheduler):
         metadata.update(
             {
                 "league_name": _get_view_value(values, "league_name") or "Music League",
+                "league_description": (
+                    _get_view_value(values, "league_description") or ""
+                ).strip()
+                or None,
+                "announce_prompts_up_front": "announce_prompts_up_front"
+                in _get_checked_values(values, "kickoff_options"),
                 "rounds_count": rounds_count,
                 "votes_per_player": votes_per_player,
             }
@@ -138,6 +152,10 @@ def register(app: App, session_factory, scheduler):
                     channel_id=metadata["channel_id"],
                     creator_user_id=metadata["creator_user_id"],
                     name=metadata["league_name"],
+                    description=metadata.get("league_description"),
+                    announce_prompts_up_front=metadata.get(
+                        "announce_prompts_up_front", True
+                    ),
                     rounds_count=rounds_count,
                     votes_per_player=metadata["votes_per_player"],
                     round1_start_at=round1_start_at,
