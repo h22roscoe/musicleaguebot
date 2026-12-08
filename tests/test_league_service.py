@@ -585,3 +585,87 @@ def test_active_round_prefers_running_over_scheduled(session):
     r2.status = "voting"
     session.commit()
     assert ls.get_active_round(session, league).id == r2.id
+
+
+# --- finale ----------------------------------------------------------------
+
+
+def _play_round(session, clock, round_item, votes_by_voter, comments=None):
+    """Submit for U1-U3, apply votes {voter: {submitter: points}}, then close."""
+    clock.set(aware(round_item.submission_start_at) + timedelta(hours=1))
+    subs = {u: submit(session, round_item, u) for u in ("U1", "U2", "U3")}
+    clock.set(aware(round_item.voting_start_at) + timedelta(hours=1))
+    for voter, votes in votes_by_voter.items():
+        vote(
+            session,
+            round_item,
+            voter,
+            {subs[u].id: p for u, p in votes.items()},
+            comments={
+                subs[u].id: text for u, text in (comments or {}).get(voter, {}).items()
+            },
+        )
+    round_item.status = "closed"
+    session.commit()
+    return subs
+
+
+def test_league_is_complete_once_every_round_is_closed_or_skipped(session):
+    league = make_league(session, rounds=3)
+    r1, r2, r3 = rounds_of(league)
+    assert not ls.league_is_complete(session, league.id)
+    r1.status, r2.status = "closed", "skipped"
+    session.commit()
+    assert not ls.league_is_complete(session, league.id)
+    r3.status = "closed"
+    session.commit()
+    assert ls.league_is_complete(session, league.id)
+
+
+def test_finished_league_cannot_be_paused_or_finished_again(session):
+    league = make_league(session, rounds=1)
+    ls.finish_league(league)
+    with pytest.raises(ValueError, match="finished"):
+        ls.pause_league(league)
+    with pytest.raises(ValueError, match="already finished"):
+        ls.finish_league(league)
+
+
+def test_league_stats_pick_out_highlights(session, clock):
+    league = make_league(session, rounds=3)
+    r1, r2, r3 = rounds_of(league)
+    # Round 1: U2 wins with 6. Round 2: U2 and U3 tie on 3. Round 3: skipped.
+    _play_round(
+        session,
+        clock,
+        r1,
+        {"U1": {"U2": 3}, "U3": {"U2": 3}},
+        comments={"U1": {"U2": "Tune", "U3": "Fun"}, "U3": {"U2": "Yes"}},
+    )
+    _play_round(session, clock, r2, {"U1": {"U2": 3}, "U2": {"U3": 3}})
+    r3.status = "skipped"
+    session.commit()
+
+    stats = ls.compute_league_stats(session, league.id)
+
+    assert stats["rounds_played"] == 2
+    assert stats["songs"] == 6
+    assert stats["players"] == 3
+    assert stats["top_song"]["user_id"] == "U2"
+    assert stats["top_song"]["points"] == 6
+    assert stats["top_song"]["round_number"] == 1
+    assert stats["most_round_wins"] == {"wins": 2, "user_ids": ["U2"]}
+    assert stats["most_discussed"]["user_id"] == "U2"
+    assert stats["most_discussed"]["comments"] == 2
+
+
+def test_league_stats_with_no_votes_have_no_highlights(session, clock):
+    league = make_league(session, rounds=1)
+    _play_round(session, clock, rounds_of(league)[0], {})
+
+    stats = ls.compute_league_stats(session, league.id)
+
+    assert stats["songs"] == 3
+    assert stats["top_song"] is None
+    assert stats["most_round_wins"] is None
+    assert stats["most_discussed"] is None

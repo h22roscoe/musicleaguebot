@@ -10,6 +10,7 @@ Each round has a **prompt** ("songs about the weather", "a cover better than the
 2. **Submit.** When a round opens, the bot announces the prompt (with a matching GIF if Giphy is configured). Players hit **Submit song** to share a link, plus an optional title, artist and note. Submissions can be changed until the deadline.
 3. **Vote.** When submissions close, the bot posts every song without saying who sent it. Players hit **Vote** and spread their points across the other songs (you can't vote for your own). They can also leave an anonymous comment on any song, even one they give no points. Votes and comments can be changed until voting closes.
 4. **Results.** When voting closes, the bot posts the round's ranking, revealing who submitted each song, and the updated league leaderboard. Comments are posted in a thread under the results, one reply per song, naming the song but never who wrote the comment. The next round opens five minutes later.
+5. **Finale.** After the last round's results (or when the last round is skipped), the bot crowns the champion, shows the podium and lists some highlights: the top-scoring song, who won the most rounds and the most talked-about song.
 
 Along the way the bot posts reminders 24 hours and 1 hour before each deadline, and pings anyone who has submitted a song but not yet voted.
 
