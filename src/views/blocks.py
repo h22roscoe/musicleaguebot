@@ -474,16 +474,28 @@ def build_voting_post_blocks(round_data, submissions):
     ]
 
 
+COMMENT_BLOCK_PREFIX = "comment:"
+
+
 def build_vote_modal(
-    round_data, submissions, votes_per_player: int, existing_votes=None
+    round_data,
+    submissions,
+    votes_per_player: int,
+    existing_votes=None,
+    existing_comments=None,
 ):
     existing_votes = existing_votes or {}
+    existing_comments = existing_comments or {}
     blocks = [
         {
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": f"Allocate *{votes_per_player}* points across submissions.",
+                "text": (
+                    f"Allocate *{votes_per_player}* points across submissions.\n"
+                    "Comments are optional, allowed on any song, and posted "
+                    "anonymously with the results."
+                ),
             },
         }
     ]
@@ -501,6 +513,23 @@ def build_vote_modal(
                     "action_id": "points",
                     "initial_value": initial_value,
                 },
+            }
+        )
+        comment_element = {
+            "type": "plain_text_input",
+            "action_id": "comment",
+            "max_length": 500,
+            "placeholder": {"type": "plain_text", "text": "Anonymous comment"},
+        }
+        if existing_comments.get(submission.id):
+            comment_element["initial_value"] = existing_comments[submission.id]
+        blocks.append(
+            {
+                "type": "input",
+                "block_id": f"{COMMENT_BLOCK_PREFIX}{submission.id}",
+                "optional": True,
+                "label": {"type": "plain_text", "text": "Comment"},
+                "element": comment_element,
             }
         )
     return {

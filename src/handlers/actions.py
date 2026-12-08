@@ -5,6 +5,7 @@ from slack_bolt import App
 from ..db import session_scope
 from ..models import Round
 from ..services.league_service import (
+    get_user_comments,
     get_user_submission,
     get_user_votes,
     list_votable_submissions,
@@ -59,5 +60,6 @@ def register(app: App, session_factory):
                 submissions,
                 league.votes_per_player,
                 existing_votes=existing_votes,
+                existing_comments=get_user_comments(session, round_id, user_id),
             )
         client.views_open(trigger_id=body["trigger_id"], view=view)

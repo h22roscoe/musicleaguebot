@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from types import SimpleNamespace
 
 from sqlalchemy.orm import sessionmaker
 
 from src.handlers import views as view_handlers
 from src.models import League
+from src.services import league_service
 from src.views import blocks
 
-from .conftest import MONDAY_9AM, make_league, rounds_of
+from .conftest import MONDAY_9AM, aware, make_league, rounds_of
 
 
 class StubApp:
@@ -213,3 +215,49 @@ def test_failed_kickoff_still_schedules_rounds(session):
     events = []
     _create_league_via_modal(session, OrderScheduler(events, fail_kickoff=True), events)
     assert events == ["ack", "kickoff", "schedule", "ephemeral"]
+
+
+def test_submitting_votes_saves_comments(session, clock):
+    league = make_league(session, rounds=1)
+    r1 = rounds_of(league)[0]
+    clock.advance(timedelta(hours=1))
+    subs = {
+        user: league_service.create_submission(
+            session,
+            round_id=r1.id,
+            user_id=user,
+            link=f"https://x/{user}",
+            title=None,
+            artist=None,
+            description=None,
+        )
+        for user in ("U1", "U2", "U3")
+    }
+    session.commit()
+    clock.set(aware(r1.voting_start_at) + timedelta(hours=1))
+
+    app = StubApp()
+    session_factory = sessionmaker(bind=session.get_bind(), future=True)
+    view_handlers.register(app, session_factory, SimpleNamespace())
+    values = {
+        subs["U2"].id: {"points": {"value": "3"}},
+        subs["U3"].id: {"points": {"value": "0"}},
+        f"comment:{subs['U2'].id}": {"comment": {"value": "Loved it"}},
+        f"comment:{subs['U3'].id}": {"comment": {"value": "Fun pick"}},
+    }
+    acks = []
+    app.views["submit_votes"](
+        ack=lambda **kw: acks.append(kw),
+        body={
+            "user": {"id": "U1"},
+            "view": {"state": {"values": values}, "private_metadata": r1.id},
+        },
+        client=RecordingClient([]),
+    )
+
+    assert acks == [{}]
+    assert league_service.get_user_comments(session, r1.id, "U1") == {
+        subs["U2"].id: "Loved it",
+        subs["U3"].id: "Fun pick",
+    }
+    assert league_service.get_user_votes(session, r1.id, "U1") == {subs["U2"].id: 3}

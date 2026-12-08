@@ -114,6 +114,23 @@ def test_vote_modal_prefills_existing_points():
     assert inputs[0]["element"]["initial_value"] == "2"
 
 
+def test_vote_modal_has_optional_prefilled_comment_per_song():
+    subs = [
+        SimpleNamespace(id="s1", title="A", artist="X"),
+        SimpleNamespace(id="s2", title="B", artist="Y"),
+    ]
+    view = blocks.build_vote_modal(ROUND, subs, 3, existing_comments={"s2": "Nice"})
+    comments = {
+        b["block_id"]: b
+        for b in view["blocks"]
+        if b.get("block_id", "").startswith(blocks.COMMENT_BLOCK_PREFIX)
+    }
+    assert set(comments) == {"comment:s1", "comment:s2"}
+    assert all(b["optional"] for b in comments.values())
+    assert "initial_value" not in comments["comment:s1"]["element"]
+    assert comments["comment:s2"]["element"]["initial_value"] == "Nice"
+
+
 def _kickoff_league(**overrides):
     fields = dict(
         name="Office League",
