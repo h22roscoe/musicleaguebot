@@ -117,6 +117,24 @@ class Vote(Base):
     __table_args__ = (UniqueConstraint("round_id", "submission_id", "voter_user_id"),)
 
 
+class VoteComment(Base):
+    """A voter's note on a song. Separate from Vote because a comment is
+    allowed on a song given 0 points, which has no Vote row."""
+
+    __tablename__ = "vote_comments"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    round_id = Column(String(36), ForeignKey("rounds.id"), nullable=False)
+    submission_id = Column(String(36), ForeignKey("submissions.id"), nullable=False)
+    voter_user_id = Column(String(32), nullable=False)
+    text = Column(String(500), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (UniqueConstraint("round_id", "submission_id", "voter_user_id"),)
+
+
 class Player(Base):
     __tablename__ = "players"
 
